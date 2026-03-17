@@ -1,0 +1,1469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#020817"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="description" content="BracketLab 2026 — Custom NCAA Tournament Bracket Builder"/>
+  <title>BracketLab 2026 🏀</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background:#020817; }
+    #root { min-height:100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <script type="text/babel" data-presets="react">
+const { useState, useCallback, useEffect } = React;
+
+
+// ═══════════════════════════════════════════════════════════════
+// STAT DEFINITIONS — 12 categories
+// ═══════════════════════════════════════════════════════════════
+const STATS = [
+  { key:"kenpom",      label:"KenPom Efficiency",        short:"KenPom",   color:"#38bdf8", desc:"Overall pace-adjusted efficiency rank" },
+  { key:"adjOffEff",   label:"Adj. Offensive Efficiency", short:"AOE",      color:"#f97316", desc:"KenPom offensive efficiency rank" },
+  { key:"adjDefEff",   label:"Adj. Defensive Efficiency", short:"ADE",      color:"#a78bfa", desc:"KenPom defensive efficiency rank" },
+  { key:"adjEff",      label:"Efficiency Margin",         short:"Eff Mgn",  color:"#34d399", desc:"Net adjusted efficiency margin" },
+  { key:"tovDiff",     label:"Turnover Differential",     short:"TOV Diff", color:"#fbbf24", desc:"Turnover margin per game" },
+  { key:"efgDiff",     label:"eFG% Differential",         short:"eFG%",     color:"#f472b6", desc:"Effective FG% offense vs defense" },
+  { key:"offReb",      label:"Offensive Rebound Rate",    short:"Off Reb",  color:"#60a5fa", desc:"Offensive rebounding percentage" },
+  { key:"threeD",      label:"3PT Defense",               short:"3PT Def",  color:"#4ade80", desc:"Opponent 3PT% allowed" },
+  { key:"ftRate",      label:"Free Throw Rate",           short:"FT Rate",  color:"#fb923c", desc:"FT rate & efficiency composite" },
+  { key:"roadNeutral", label:"Road/Neutral Record",       short:"Road/Neu", color:"#e879f9", desc:"Performance at neutral/away sites" },
+  { key:"seed",        label:"Seed + Conference",         short:"Seed/Conf",color:"#94a3b8", desc:"Tournament seed + conference tier" },
+  { key:"form",        label:"Recent Form",               short:"Form",     color:"#86efac", desc:"Win rate in last 10 games" },
+];
+
+const CONF_TIER = {
+  "ACC":9.5,"Big Ten":9.5,"SEC":9.5,"Big 12":9.5,"Big East":8.0,
+  "WCC":7.0,"A-10":6.5,"MAC":5.5,"MWC":6.0,"AAC":6.0,"MVC":5.0,
+  "CUSA":4.5,"Sun Belt":4.0,"SoCon":4.0,"CAA":4.5,"Horizon":3.5,
+  "Summit":3.5,"Big South":3.5,"WAC":4.0,"ASUN":3.5,"Southland":3.0,
+  "NEC":2.5,"MEAC":2.0,"SWAC":2.0,"MAAC":3.5,"Big West":4.0,
+  "Ivy":4.0,"Patriot":3.0,
+};
+
+// ═══════════════════════════════════════════════════════════════
+// TEAM DATA — 2026 NCAA Tournament (all 64)
+// ═══════════════════════════════════════════════════════════════
+const TEAMS = {
+  // EAST
+  "Duke":        {seed:1, conf:"ACC",      kenpom:1,  adjOffEff:9.0,adjDefEff:9.5,adjEff:9.8,tovDiff:7.0,efgDiff:8.5,offReb:6.5,threeD:8.5,ftRate:7.5,roadNeutral:8.5,form:8},
+  "Siena":       {seed:16,conf:"MAAC",     kenpom:285,adjOffEff:2.0,adjDefEff:2.0,adjEff:2.0,tovDiff:4.5,efgDiff:3.5,offReb:4.5,threeD:4.5,ftRate:4.5,roadNeutral:3.5,form:6},
+  "Ohio State":  {seed:8, conf:"Big Ten",  kenpom:28, adjOffEff:6.5,adjDefEff:6.5,adjEff:6.5,tovDiff:5.5,efgDiff:5.5,offReb:5.5,threeD:6.5,ftRate:8.0,roadNeutral:6.5,form:7},
+  "TCU":         {seed:9, conf:"Big 12",   kenpom:36, adjOffEff:5.5,adjDefEff:6.0,adjEff:6.0,tovDiff:6.0,efgDiff:5.5,offReb:5.0,threeD:6.0,ftRate:6.5,roadNeutral:6.0,form:7},
+  "St. John's":  {seed:5, conf:"Big East", kenpom:18, adjOffEff:7.5,adjDefEff:7.0,adjEff:7.0,tovDiff:6.5,efgDiff:6.5,offReb:5.5,threeD:6.5,ftRate:7.0,roadNeutral:7.0,form:7},
+  "N Iowa":      {seed:12,conf:"MVC",      kenpom:55, adjOffEff:5.5,adjDefEff:5.5,adjEff:5.0,tovDiff:6.0,efgDiff:5.5,offReb:6.0,threeD:6.5,ftRate:6.5,roadNeutral:5.5,form:8},
+  "Kansas":      {seed:4, conf:"Big 12",   kenpom:22, adjOffEff:6.5,adjDefEff:7.0,adjEff:7.0,tovDiff:5.0,efgDiff:6.0,offReb:6.5,threeD:7.0,ftRate:7.0,roadNeutral:7.5,form:5},
+  "Cal Baptist": {seed:13,conf:"WAC",      kenpom:162,adjOffEff:4.0,adjDefEff:4.0,adjEff:3.5,tovDiff:5.0,efgDiff:4.5,offReb:5.0,threeD:5.0,ftRate:5.0,roadNeutral:4.0,form:6},
+  "Louisville":  {seed:6, conf:"ACC",      kenpom:20, adjOffEff:7.5,adjDefEff:7.0,adjEff:7.5,tovDiff:6.0,efgDiff:6.5,offReb:7.0,threeD:7.0,ftRate:6.5,roadNeutral:6.5,form:5},
+  "S Florida":   {seed:11,conf:"AAC",      kenpom:78, adjOffEff:5.0,adjDefEff:5.0,adjEff:5.0,tovDiff:5.5,efgDiff:5.0,offReb:5.5,threeD:5.5,ftRate:6.0,roadNeutral:5.0,form:7},
+  "Mich. State": {seed:3, conf:"Big Ten",  kenpom:15, adjOffEff:7.5,adjDefEff:8.0,adjEff:8.0,tovDiff:7.0,efgDiff:7.5,offReb:7.0,threeD:8.0,ftRate:7.5,roadNeutral:7.5,form:8},
+  "ND State":    {seed:14,conf:"Summit",   kenpom:148,adjOffEff:4.0,adjDefEff:4.5,adjEff:3.5,tovDiff:7.5,efgDiff:4.5,offReb:5.5,threeD:5.5,ftRate:6.5,roadNeutral:4.5,form:7},
+  "UCLA":        {seed:7, conf:"Big Ten",  kenpom:32, adjOffEff:6.5,adjDefEff:6.5,adjEff:6.5,tovDiff:5.5,efgDiff:6.0,offReb:5.5,threeD:6.5,ftRate:6.5,roadNeutral:6.5,form:7},
+  "UCF":         {seed:10,conf:"Big 12",   kenpom:46, adjOffEff:5.5,adjDefEff:5.5,adjEff:5.5,tovDiff:5.5,efgDiff:5.5,offReb:5.0,threeD:6.0,ftRate:6.0,roadNeutral:5.5,form:6},
+  "UConn":       {seed:2, conf:"Big East", kenpom:8,  adjOffEff:8.5,adjDefEff:8.5,adjEff:8.5,tovDiff:7.5,efgDiff:8.0,offReb:6.5,threeD:8.5,ftRate:8.5,roadNeutral:8.5,form:8},
+  "Furman":      {seed:15,conf:"SoCon",    kenpom:132,adjOffEff:5.0,adjDefEff:4.5,adjEff:3.5,tovDiff:5.0,efgDiff:6.5,offReb:5.5,threeD:5.0,ftRate:6.0,roadNeutral:4.5,form:8},
+  // WEST
+  "Arizona":     {seed:1, conf:"Big 12",   kenpom:3,  adjOffEff:9.0,adjDefEff:9.5,adjEff:9.5,tovDiff:6.5,efgDiff:9.0,offReb:7.5,threeD:9.0,ftRate:7.5,roadNeutral:9.0,form:9},
+  "LIU":         {seed:16,conf:"NEC",      kenpom:315,adjOffEff:2.0,adjDefEff:2.0,adjEff:1.5,tovDiff:4.0,efgDiff:3.0,offReb:4.5,threeD:3.5,ftRate:4.0,roadNeutral:3.0,form:7},
+  "Villanova":   {seed:8, conf:"Big East", kenpom:37, adjOffEff:6.0,adjDefEff:6.5,adjEff:6.0,tovDiff:6.0,efgDiff:6.0,offReb:5.0,threeD:6.5,ftRate:6.5,roadNeutral:6.0,form:6},
+  "Utah State":  {seed:9, conf:"MWC",      kenpom:43, adjOffEff:6.5,adjDefEff:6.5,adjEff:6.0,tovDiff:7.5,efgDiff:7.0,offReb:5.5,threeD:7.0,ftRate:7.0,roadNeutral:6.0,form:7},
+  "Wisconsin":   {seed:5, conf:"Big Ten",  kenpom:25, adjOffEff:7.5,adjDefEff:7.5,adjEff:7.5,tovDiff:9.0,efgDiff:7.5,offReb:6.0,threeD:7.5,ftRate:7.5,roadNeutral:7.5,form:8},
+  "High Point":  {seed:12,conf:"Big South",kenpom:172,adjOffEff:4.5,adjDefEff:5.5,adjEff:3.5,tovDiff:5.0,efgDiff:4.5,offReb:5.0,threeD:4.5,ftRate:5.0,roadNeutral:4.0,form:7},
+  "Arkansas":    {seed:4, conf:"SEC",      kenpom:16, adjOffEff:8.0,adjDefEff:7.0,adjEff:8.0,tovDiff:9.0,efgDiff:8.0,offReb:6.5,threeD:7.0,ftRate:7.0,roadNeutral:7.5,form:7},
+  "Hawaii":      {seed:13,conf:"Big West", kenpom:158,adjOffEff:5.0,adjDefEff:6.5,adjEff:4.0,tovDiff:3.5,efgDiff:6.0,offReb:6.5,threeD:8.0,ftRate:5.5,roadNeutral:4.5,form:7},
+  "BYU":         {seed:6, conf:"Big 12",   kenpom:27, adjOffEff:7.5,adjDefEff:5.5,adjEff:7.0,tovDiff:5.0,efgDiff:6.0,offReb:5.5,threeD:5.0,ftRate:6.5,roadNeutral:6.0,form:4},
+  "TX/NC St.":   {seed:11,conf:"Big 12",   kenpom:66, adjOffEff:5.0,adjDefEff:5.0,adjEff:5.0,tovDiff:5.5,efgDiff:5.0,offReb:5.0,threeD:5.5,ftRate:5.5,roadNeutral:5.0,form:5},
+  "Gonzaga":     {seed:3, conf:"WCC",      kenpom:14, adjOffEff:8.0,adjDefEff:7.0,adjEff:8.0,tovDiff:6.5,efgDiff:7.5,offReb:8.0,threeD:6.5,ftRate:7.5,roadNeutral:7.0,form:7},
+  "Kennesaw":    {seed:14,conf:"CUSA",     kenpom:152,adjOffEff:5.0,adjDefEff:4.5,adjEff:3.5,tovDiff:6.5,efgDiff:5.5,offReb:5.0,threeD:5.5,ftRate:7.5,roadNeutral:4.0,form:8},
+  "Miami FL":    {seed:7, conf:"ACC",      kenpom:40, adjOffEff:6.5,adjDefEff:6.5,adjEff:6.0,tovDiff:6.0,efgDiff:6.5,offReb:5.5,threeD:7.0,ftRate:7.0,roadNeutral:7.0,form:9},
+  "Missouri":    {seed:10,conf:"SEC",      kenpom:51, adjOffEff:6.0,adjDefEff:4.5,adjEff:5.5,tovDiff:5.5,efgDiff:6.5,offReb:6.0,threeD:4.0,ftRate:6.0,roadNeutral:5.5,form:7},
+  "Purdue":      {seed:2, conf:"Big Ten",  kenpom:6,  adjOffEff:8.5,adjDefEff:9.0,adjEff:9.0,tovDiff:7.0,efgDiff:8.5,offReb:6.5,threeD:8.5,ftRate:8.0,roadNeutral:8.5,form:9},
+  "Queens":      {seed:15,conf:"ASUN",     kenpom:202,adjOffEff:3.5,adjDefEff:3.5,adjEff:2.0,tovDiff:4.5,efgDiff:4.0,offReb:5.0,threeD:4.5,ftRate:5.0,roadNeutral:3.5,form:6},
+  // MIDWEST
+  "Michigan":    {seed:1, conf:"Big Ten",  kenpom:2,  adjOffEff:8.5,adjDefEff:9.5,adjEff:9.5,tovDiff:7.0,efgDiff:9.0,offReb:6.5,threeD:8.5,ftRate:8.0,roadNeutral:8.0,form:8},
+  "UMBC/Howard": {seed:16,conf:"MEAC",     kenpom:292,adjOffEff:2.0,adjDefEff:2.0,adjEff:1.5,tovDiff:4.0,efgDiff:3.0,offReb:4.0,threeD:4.0,ftRate:4.0,roadNeutral:3.0,form:6},
+  "Georgia":     {seed:8, conf:"SEC",      kenpom:30, adjOffEff:6.0,adjDefEff:5.5,adjEff:6.5,tovDiff:5.0,efgDiff:5.5,offReb:5.5,threeD:5.5,ftRate:6.5,roadNeutral:5.0,form:4},
+  "Saint Louis": {seed:9, conf:"A-10",     kenpom:48, adjOffEff:7.0,adjDefEff:8.5,adjEff:5.5,tovDiff:6.5,efgDiff:9.0,offReb:5.5,threeD:9.5,ftRate:7.0,roadNeutral:6.0,form:7},
+  "Texas Tech":  {seed:5, conf:"Big 12",   kenpom:19, adjOffEff:7.0,adjDefEff:8.0,adjEff:7.5,tovDiff:6.5,efgDiff:7.0,offReb:5.5,threeD:8.5,ftRate:7.0,roadNeutral:7.5,form:7},
+  "Akron":       {seed:12,conf:"MAC",      kenpom:63, adjOffEff:7.5,adjDefEff:4.0,adjEff:5.5,tovDiff:6.0,efgDiff:8.0,offReb:5.0,threeD:4.5,ftRate:7.0,roadNeutral:6.0,form:8},
+  "Alabama":     {seed:4, conf:"SEC",      kenpom:17, adjOffEff:9.0,adjDefEff:5.5,adjEff:8.0,tovDiff:5.5,efgDiff:7.5,offReb:6.0,threeD:5.0,ftRate:6.5,roadNeutral:7.0,form:4},
+  "Hofstra":     {seed:13,conf:"CAA",      kenpom:142,adjOffEff:5.0,adjDefEff:4.5,adjEff:3.5,tovDiff:5.5,efgDiff:5.0,offReb:5.5,threeD:5.0,ftRate:5.5,roadNeutral:4.0,form:6},
+  "Tennessee":   {seed:6, conf:"SEC",      kenpom:24, adjOffEff:6.5,adjDefEff:8.5,adjEff:7.5,tovDiff:6.5,efgDiff:6.5,offReb:6.0,threeD:8.0,ftRate:7.0,roadNeutral:7.5,form:6},
+  "SMU/MiamiOH": {seed:11,conf:"ACC",      kenpom:71, adjOffEff:5.0,adjDefEff:5.0,adjEff:5.0,tovDiff:5.5,efgDiff:5.0,offReb:5.0,threeD:5.5,ftRate:5.5,roadNeutral:4.5,form:6},
+  "Virginia":    {seed:3, conf:"ACC",      kenpom:13, adjOffEff:7.0,adjDefEff:9.0,adjEff:8.5,tovDiff:6.5,efgDiff:8.0,offReb:6.0,threeD:9.0,ftRate:7.5,roadNeutral:7.5,form:8},
+  "Wright St.":  {seed:14,conf:"Horizon",  kenpom:162,adjOffEff:6.0,adjDefEff:5.5,adjEff:3.5,tovDiff:7.0,efgDiff:6.5,offReb:5.5,threeD:6.5,ftRate:6.0,roadNeutral:4.5,form:7},
+  "Kentucky":    {seed:7, conf:"SEC",      kenpom:29, adjOffEff:6.5,adjDefEff:6.5,adjEff:6.5,tovDiff:5.5,efgDiff:6.5,offReb:6.0,threeD:7.0,ftRate:6.5,roadNeutral:5.5,form:5},
+  "Santa Clara": {seed:10,conf:"WCC",      kenpom:56, adjOffEff:6.0,adjDefEff:5.5,adjEff:5.5,tovDiff:7.5,efgDiff:6.5,offReb:7.5,threeD:6.0,ftRate:6.5,roadNeutral:5.5,form:7},
+  "Iowa State":  {seed:2, conf:"Big 12",   kenpom:9,  adjOffEff:8.0,adjDefEff:9.0,adjEff:8.5,tovDiff:7.0,efgDiff:8.0,offReb:6.0,threeD:8.0,ftRate:8.0,roadNeutral:8.0,form:8},
+  "Tenn. St.":   {seed:15,conf:"ASUN",     kenpom:252,adjOffEff:3.0,adjDefEff:3.0,adjEff:2.0,tovDiff:4.5,efgDiff:3.5,offReb:4.5,threeD:4.5,ftRate:4.5,roadNeutral:3.0,form:5},
+  // SOUTH
+  "Florida":     {seed:1, conf:"SEC",      kenpom:4,  adjOffEff:8.5,adjDefEff:8.5,adjEff:9.5,tovDiff:7.0,efgDiff:8.5,offReb:9.5,threeD:8.5,ftRate:8.0,roadNeutral:8.5,form:7},
+  "PV/Lehigh":   {seed:16,conf:"SWAC",     kenpom:302,adjOffEff:2.0,adjDefEff:1.5,adjEff:1.0,tovDiff:4.0,efgDiff:3.0,offReb:4.0,threeD:3.5,ftRate:4.0,roadNeutral:3.0,form:6},
+  "Clemson":     {seed:8, conf:"ACC",      kenpom:33, adjOffEff:6.5,adjDefEff:7.0,adjEff:6.5,tovDiff:6.0,efgDiff:6.0,offReb:5.5,threeD:7.0,ftRate:7.0,roadNeutral:6.5,form:7},
+  "Iowa":        {seed:9, conf:"Big Ten",  kenpom:53, adjOffEff:5.5,adjDefEff:5.5,adjEff:5.0,tovDiff:5.0,efgDiff:5.5,offReb:5.0,threeD:6.0,ftRate:6.0,roadNeutral:5.0,form:4},
+  "Vanderbilt":  {seed:5, conf:"SEC",      kenpom:12, adjOffEff:9.0,adjDefEff:6.5,adjEff:8.5,tovDiff:7.0,efgDiff:8.5,offReb:7.0,threeD:8.0,ftRate:8.5,roadNeutral:7.5,form:10},
+  "McNeese":     {seed:12,conf:"Southland",kenpom:96, adjOffEff:5.5,adjDefEff:5.0,adjEff:4.5,tovDiff:5.5,efgDiff:5.5,offReb:5.5,threeD:5.5,ftRate:6.0,roadNeutral:5.0,form:7},
+  "Nebraska":    {seed:4, conf:"Big Ten",  kenpom:21, adjOffEff:7.5,adjDefEff:8.5,adjEff:8.0,tovDiff:6.5,efgDiff:7.0,offReb:4.5,threeD:7.5,ftRate:7.5,roadNeutral:7.5,form:8},
+  "Troy":        {seed:13,conf:"Sun Belt", kenpom:178,adjOffEff:4.5,adjDefEff:4.0,adjEff:3.0,tovDiff:5.0,efgDiff:4.5,offReb:5.0,threeD:5.0,ftRate:5.0,roadNeutral:4.0,form:6},
+  "N Carolina":  {seed:6, conf:"ACC",      kenpom:38, adjOffEff:7.0,adjDefEff:6.5,adjEff:6.5,tovDiff:6.0,efgDiff:6.5,offReb:6.0,threeD:7.0,ftRate:7.0,roadNeutral:7.0,form:6},
+  "VCU":         {seed:11,conf:"A-10",     kenpom:73, adjOffEff:6.0,adjDefEff:7.0,adjEff:5.5,tovDiff:7.5,efgDiff:6.5,offReb:6.5,threeD:8.0,ftRate:6.5,roadNeutral:5.5,form:9},
+  "Illinois":    {seed:3, conf:"Big Ten",  kenpom:10, adjOffEff:9.5,adjDefEff:6.5,adjEff:9.0,tovDiff:7.0,efgDiff:8.5,offReb:6.5,threeD:8.0,ftRate:9.0,roadNeutral:7.5,form:8},
+  "Penn":        {seed:14,conf:"Ivy",      kenpom:136,adjOffEff:6.5,adjDefEff:4.5,adjEff:3.5,tovDiff:5.5,efgDiff:5.5,offReb:5.0,threeD:5.5,ftRate:7.0,roadNeutral:4.5,form:7},
+  "Saint Mary's":{seed:7, conf:"WCC",      kenpom:41, adjOffEff:7.5,adjDefEff:6.5,adjEff:6.5,tovDiff:6.0,efgDiff:7.5,offReb:7.5,threeD:7.5,ftRate:9.5,roadNeutral:7.0,form:7},
+  "Tx A&M":      {seed:10,conf:"SEC",      kenpom:49, adjOffEff:6.0,adjDefEff:5.5,adjEff:5.5,tovDiff:5.5,efgDiff:6.0,offReb:5.5,threeD:6.5,ftRate:6.5,roadNeutral:6.0,form:6},
+  "Houston":     {seed:2, conf:"Big 12",   kenpom:7,  adjOffEff:7.5,adjDefEff:9.0,adjEff:8.5,tovDiff:7.5,efgDiff:8.0,offReb:7.0,threeD:9.0,ftRate:7.5,roadNeutral:9.0,form:8},
+  "Idaho":       {seed:15,conf:"ASUN",     kenpom:220,adjOffEff:3.5,adjDefEff:3.5,adjEff:2.0,tovDiff:4.5,efgDiff:4.0,offReb:4.5,threeD:5.0,ftRate:5.0,roadNeutral:3.5,form:6},
+};
+
+const BRACKET = {
+  East:    [["Duke","Siena"],["Ohio State","TCU"],["St. John's","N Iowa"],["Kansas","Cal Baptist"],
+            ["Louisville","S Florida"],["Mich. State","ND State"],["UCLA","UCF"],["UConn","Furman"]],
+  West:    [["Arizona","LIU"],["Villanova","Utah State"],["Wisconsin","High Point"],["Arkansas","Hawaii"],
+            ["BYU","TX/NC St."],["Gonzaga","Kennesaw"],["Miami FL","Missouri"],["Purdue","Queens"]],
+  Midwest: [["Michigan","UMBC/Howard"],["Georgia","Saint Louis"],["Texas Tech","Akron"],["Alabama","Hofstra"],
+            ["Tennessee","SMU/MiamiOH"],["Virginia","Wright St."],["Kentucky","Santa Clara"],["Iowa State","Tenn. St."]],
+  South:   [["Florida","PV/Lehigh"],["Clemson","Iowa"],["Vanderbilt","McNeese"],["Nebraska","Troy"],
+            ["N Carolina","VCU"],["Illinois","Penn"],["Saint Mary's","Tx A&M"],["Houston","Idaho"]],
+};
+
+// Default starting weights (balanced, user-friendly starting point)
+const DEFAULT_WEIGHTS = {kenpom:22,adjOffEff:9,adjDefEff:9,adjEff:12,tovDiff:7,efgDiff:6,offReb:5,threeD:6,ftRate:5,roadNeutral:5,seed:15,form:8};
+
+// ═══════════════════════════════════════════════════════════════
+// OVERLAY DATA
+// ═══════════════════════════════════════════════════════════════
+
+// INJURY OVERLAY
+// adj: score penalty. severity labels: OUT_STAR=-5, OUT_KEY=-3, QUEST_START=-2, D2D=-1.5
+const INJURIES = {
+  "Duke":       { adj:-4.0, severity:"HIGH",   status:"OUT + QUEST", note:"Foster OUT (foot fracture, PG starter). Ngongba QUESTIONABLE (foot, rim protector)." },
+  "Ohio State": { adj:-1.0, severity:"LOW",    status:"QUESTIONABLE", note:"Chatman QUESTIONABLE (groin). Key role player ~7 ppg last 13 games." },
+  "Louisville": { adj:-2.0, severity:"MED",    status:"DAY-TO-DAY",  note:"Mikel Brown DAY-TO-DAY (back, out since Feb 28). Star freshman 18.2 ppg." },
+  "UCLA":       { adj:-2.0, severity:"MED",    status:"QUESTIONABLE", note:"Bilodeau QUESTIONABLE (knee strain). Leading scorer 17.6 ppg / 5.6 reb." },
+  "BYU":        { adj:-4.0, severity:"HIGH",   status:"OUT",         note:"Saunders OUT season (ACL, Feb). Team went under .500 after losing him." },
+  "Gonzaga":    { adj:-3.0, severity:"HIGH",   status:"OUT",         note:"Huff OUT (knee since Jan 15). 2nd-leading scorer 17.8 ppg / 5.6 reb." },
+  "Texas Tech": { adj:-4.0, severity:"HIGH",   status:"OUT",         note:"Toppin OUT season (knee, Feb 17). Top-5 Wooden Award candidate." },
+  "Kentucky":   { adj:-1.5, severity:"LOW",    status:"QUESTIONABLE", note:"Quaintance QUESTIONABLE (knee, 4 games played). NBA lottery pick talent." },
+  "N Carolina": { adj:-3.0, severity:"HIGH",   status:"OUT",         note:"Wilson OUT (fractured left hand + re-injured right thumb on return)." },
+  "Clemson":    { adj:-3.0, severity:"HIGH",   status:"OUT",         note:"Welling OUT season (torn ACL, ACC tourney). 10.2 ppg / 5.4 reb big man." },
+};
+
+// GUARD EXPERIENCE OVERLAY
+// exp: 0–4.0 (4=two elite Sr/Jr guards, 0=all freshmen)
+// Bonus only (no penalty), max +4 pts
+const GUARD_EXP = {
+  "Duke":0.5,"Siena":2.0,"Ohio State":3.0,"TCU":2.0,"St. John's":2.0,"N Iowa":3.5,
+  "Kansas":2.5,"Cal Baptist":3.0,"Louisville":0.5,"S Florida":1.5,"Mich. State":3.0,
+  "ND State":2.5,"UCLA":2.0,"UCF":2.0,"UConn":4.0,"Furman":3.0,
+  "Arizona":3.5,"LIU":1.5,"Villanova":2.5,"Utah State":3.0,"Wisconsin":3.0,
+  "High Point":2.0,"Arkansas":0.5,"Hawaii":2.5,"BYU":0.5,"TX/NC St.":1.5,
+  "Gonzaga":3.0,"Kennesaw":2.5,"Miami FL":2.5,"Missouri":2.5,"Purdue":4.0,"Queens":2.0,
+  "Michigan":3.5,"UMBC/Howard":2.0,"Georgia":1.5,"Saint Louis":3.5,"Texas Tech":2.5,
+  "Akron":4.0,"Alabama":3.0,"Hofstra":2.5,"Tennessee":2.5,"SMU/MiamiOH":1.5,
+  "Virginia":3.5,"Wright St.":2.5,"Kentucky":1.5,"Santa Clara":3.0,"Iowa State":4.0,"Tenn. St.":2.0,
+  "Florida":4.0,"PV/Lehigh":1.5,"Clemson":3.5,"Iowa":2.5,"Vanderbilt":3.5,
+  "McNeese":2.5,"Nebraska":3.5,"Troy":2.0,"N Carolina":3.0,"VCU":3.0,
+  "Illinois":3.5,"Penn":3.0,"Saint Mary's":4.0,"Tx A&M":2.5,"Houston":3.5,"Idaho":2.0,
+};
+
+// Guard notes for display
+const GUARD_NOTES = {
+  "Duke":"Cayden Boozer (Fr PG, Foster injured). Young backcourt.",
+  "Ohio State":"Bruce Thornton (Sr PG, 58th NBA board). Elite senior anchor.",
+  "N Iowa":"Trey Campbell (Sr, 4-yr player, 37.8% career 3PT). Elite veteran.",
+  "UConn":"Stirtz (Sr) + Fulks (Sr-age, started 2020). Most experienced backcourt in field.",
+  "Purdue":"Braden Smith (Sr PG, consensus best PG in tournament).",
+  "Arizona":"Jaden Bradley (Sr PG, Big 12 POY). Anchors freshman stars.",
+  "Michigan":"Burnett (Sr) + Gayle (Sr). Two senior starters.",
+  "Iowa State":"Gilbert (Sr) + Heise (Sr). Two senior guards, multiple tourney apps.",
+  "Florida":"Walter Clayton Jr (Sr PG, started every game of 2025 title run).",
+  "Saint Mary's":"Logan Johnson (Sr PG, 4th-year starter). #1 FT% nationally.",
+  "Houston":"L.J. Cryer (Sr, 40%+ 3PT). Sampson always plays senior guards.",
+  "Arkansas":"Acuff (Fr SEC POY) + Thomas (Fr). Star freshmen, zero tourney experience.",
+  "BYU":"Dybantsa (Fr, nation's leading scorer) but Saunders (Sr) is OUT with ACL.",
+  "Louisville":"Mikel Brown Jr (Fr, injured). No veteran guard presence.",
+  "Akron":"Tavari Johnson (Sr PG, 20.1 ppg / 5.0 ast). Best guard in MAC field.",
+};
+
+// COACHING EXPERIENCE OVERLAY
+// coachExp: 0–4.0 (4=elite tourney pedigree, 0=first-year or no experience)
+// Scoring: tourney wins + titles + tenure at current program
+// Bonus: up to +4 pts. Coaches known for late-game adjustments score highest.
+const COACHING = {
+  // Elite — multiple deep runs / titles at current school
+  "Duke":       { exp:4.0, note:"Jon Scheyer — 2nd year but Duke system. Cameron/Cayden Boozer era.", coach:"Jon Scheyer" },
+  "UConn":      { exp:4.0, note:"Dan Hurley — 2× defending champion. Best active coach in tournament.", coach:"Dan Hurley" },
+  "Arizona":    { exp:3.5, note:"Tommy Lloyd — back-to-back Big 12 titles, 33-win debut. Elite recruiter.", coach:"Tommy Lloyd" },
+  "Michigan":   { exp:3.0, note:"Dusty May — first year at Michigan but deep NCAA experience at FL Atlantic.", coach:"Dusty May" },
+  "Purdue":     { exp:4.0, note:"Matt Painter — 20yr at Purdue, Final Four 2024, multiple Elite 8s.", coach:"Matt Painter" },
+  "Florida":    { exp:3.5, note:"Todd Golden — defending champion. System mastery entering year 4.", coach:"Todd Golden" },
+  "Houston":    { exp:4.0, note:"Kelvin Sampson — back-to-back Finals, elite late-game management.", coach:"Kelvin Sampson" },
+  "Iowa State": { exp:3.5, note:"T.J. Otzelberger — 3 consecutive Sweet 16s, system coach.", coach:"T.J. Otzelberger" },
+  "Gonzaga":    { exp:4.0, note:"Tommy Lloyd — wait, Mark Few (legend) gone. Lloyd elevated system.", coach:"Tommy Lloyd" },
+  "Mich. State":{ exp:4.0, note:"Tom Izzo — 9 Final Fours, relentless in March. Best tourney coach ever.", coach:"Tom Izzo" },
+  "Kansas":     { exp:4.0, note:"Bill Self — 1 title, 16 Sweet 16s. Late-game genius.", coach:"Bill Self" },
+  "Virginia":   { exp:3.5, note:"Tony Bennett — 2019 champion, system mastery. Slow-pace expert.", coach:"Tony Bennett" },
+  "Tennessee":  { exp:3.5, note:"Rick Barnes — Elite 8 2023, multiple tourney runs.", coach:"Rick Barnes" },
+  "Illinois":   { exp:3.5, note:"Brad Underwood — consistent deep runs, elite recruiting.", coach:"Brad Underwood" },
+  "Nebraska":   { exp:3.0, note:"Fred Hoiberg — had them at 20-0, proven NBA/college pedigree.", coach:"Fred Hoiberg" },
+  "Wisconsin":  { exp:3.5, note:"Greg Gard — multiple tourney runs, elite system coach.", coach:"Greg Gard" },
+  "Arkansas":   { exp:3.0, note:"John Calipari — 2 Final Fours at Kentucky, first year at Arkansas.", coach:"John Calipari" },
+  "Alabama":    { exp:3.0, note:"Nate Oats — Final Four 2024, elite recruiting.", coach:"Nate Oats" },
+  "Ohio State": { exp:2.5, note:"Jake Diebler — second full year, solid Big Ten record.", coach:"Jake Diebler" },
+  "St. John's": { exp:3.5, note:"Rick Pitino — legend. 2 titles, coaching renaissance at St. John's.", coach:"Rick Pitino" },
+  "VCU":        { exp:3.0, note:"Mike Rhoades — press-system expert, consistent over-achiever.", coach:"Mike Rhoades" },
+  "Vanderbilt": { exp:2.5, note:"Jerry Stackhouse — team is hot, but limited deep tourney experience.", coach:"Jerry Stackhouse" },
+  "N Carolina": { exp:3.5, note:"Hubert Davis — Final Four 2022, ACC experience.", coach:"Hubert Davis" },
+  "Miami FL":   { exp:2.5, note:"Jai Lucas — first full year but elite talent developer.", coach:"Jai Lucas" },
+  "Saint Mary's":{ exp:3.0, note:"Randy Bennett — WCC institution, multiple tourney runs.", coach:"Randy Bennett" },
+  "BYU":        { exp:2.5, note:"Kevin Young — first year. Dybantsa carrying the team.", coach:"Kevin Young" },
+  // Mid-range default for unspecified teams
+};
+
+const DEFAULT_COACHING = 2.0; // average NCAA tourney coach
+
+// ═══════════════════════════════════════════════════════════════
+// SCORING ENGINE (with overlays)
+// ═══════════════════════════════════════════════════════════════
+function computeScore(name, weights, overlaySettings={}) {
+  const t = TEAMS[name];
+  if (!t) return 50;
+  const total = Object.values(weights).reduce((a,b)=>a+b,0) || 1;
+  const norm = Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,v/total]));
+  const confS = (CONF_TIER[t.conf]||5)/10;
+  const seedS = (17-t.seed)/16;
+  const seedConf = seedS*0.6 + confS*0.4;
+  const kpS = 1-(t.kenpom-1)/360;
+
+  let base = (
+    norm.kenpom      * kpS +
+    norm.adjOffEff   * (t.adjOffEff/10) +
+    norm.adjDefEff   * (t.adjDefEff/10) +
+    norm.adjEff      * (t.adjEff/10) +
+    norm.tovDiff     * (t.tovDiff/10) +
+    norm.efgDiff     * (t.efgDiff/10) +
+    norm.offReb      * (t.offReb/10) +
+    norm.threeD      * (t.threeD/10) +
+    norm.ftRate      * (t.ftRate/10) +
+    norm.roadNeutral * (t.roadNeutral/10) +
+    norm.seed        * seedConf +
+    norm.form        * (t.form/10)
+  ) * 100;
+
+  // Injury overlay
+  if (overlaySettings.injuries && INJURIES[name]) {
+    const severity = overlaySettings.injuryStrength || 1.0;
+    base += INJURIES[name].adj * severity;
+  }
+
+  // Guard experience overlay (bonus only, scales by overlaySettings.guardStrength 0–2)
+  if (overlaySettings.guardExp) {
+    const exp = GUARD_EXP[name] || 2.0;
+    const avgExp = 2.0;
+    const strength = overlaySettings.guardStrength || 1.0;
+    base += (exp - avgExp) * strength;
+  }
+
+  // Coaching experience overlay
+  if (overlaySettings.coaching) {
+    const exp = (COACHING[name]?.exp || DEFAULT_COACHING);
+    const avgExp = 2.5;
+    const strength = overlaySettings.coachStrength || 1.0;
+    base += (exp - avgExp) * strength;
+  }
+
+  return base;
+}
+
+function pickWinner(a, b, weights, overrides={}, overlaySettings={}) {
+  const key = `${a}|${b}`;
+  const key2 = `${b}|${a}`;
+  if (overrides[key]) return overrides[key];
+  if (overrides[key2]) return overrides[key2];
+  return computeScore(a,weights,overlaySettings) >= computeScore(b,weights,overlaySettings) ? a : b;
+}
+
+function winPct(a, b, weights, overlaySettings={}) {
+  const diff = computeScore(a,weights,overlaySettings) - computeScore(b,weights,overlaySettings);
+  const p = 1/(1+Math.exp(-diff*0.065));
+  return Math.round(Math.min(0.97,Math.max(0.53,p))*100);
+}
+
+function simBracket(weights, overrides={}, overlaySettings={}) {
+  const sims = {};
+  for (const [reg, pairs] of Object.entries(BRACKET)) {
+    const r1 = pairs.map(([a,b])=>pickWinner(a,b,weights,overrides,overlaySettings));
+    const r2p = [[r1[0],r1[1]],[r1[2],r1[3]],[r1[4],r1[5]],[r1[6],r1[7]]];
+    const r2 = r2p.map(([a,b])=>pickWinner(a,b,weights,overrides,overlaySettings));
+    const r3p = [[r2[0],r2[1]],[r2[2],r2[3]]];
+    const r3 = r3p.map(([a,b])=>pickWinner(a,b,weights,overrides,overlaySettings));
+    const champ = pickWinner(r3[0],r3[1],weights,overrides,overlaySettings);
+    sims[reg] = {r1,r2p,r2,r3p,r3,champ,pairs};
+  }
+  const ff = [[sims.East.champ,sims.West.champ],[sims.Midwest.champ,sims.South.champ]];
+  const ffw = ff.map(([a,b])=>pickWinner(a,b,weights,overrides,overlaySettings));
+  const champion = pickWinner(ffw[0],ffw[1],weights,overrides,overlaySettings);
+  // Bracket confidence: avg win% across all model-picked matchups
+  let totalPct=0, cnt=0;
+  for (const sim of Object.values(sims)) {
+    sim.pairs.forEach(([a,b])=>{totalPct+=winPct(a,b,weights,overlaySettings);cnt++;});
+    sim.r2p.forEach(([a,b])=>{totalPct+=winPct(a,b,weights,overlaySettings);cnt++;});
+    sim.r3p.forEach(([a,b])=>{totalPct+=winPct(a,b,weights,overlaySettings);cnt++;});
+    totalPct+=winPct(sim.r3[0],sim.r3[1],weights,overlaySettings);cnt++;
+  }
+  ff.forEach(([a,b])=>{totalPct+=winPct(a,b,weights,overlaySettings);cnt++;});
+  totalPct+=winPct(ffw[0],ffw[1],weights,overlaySettings);cnt++;
+  const confidence = Math.round(totalPct/cnt);
+  return {sims,ff,ffw,champion,confidence};
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SEED COLOR
+// ═══════════════════════════════════════════════════════════════
+const SEED_COL = s => s<=2?"#f59e0b":s<=4?"#94a3b8":s<=6?"#38bdf8":s<=9?"#4ade80":s<=12?"#fb923c":"#f87171";
+
+// ═══════════════════════════════════════════════════════════════
+// COMPONENTS
+// ═══════════════════════════════════════════════════════════════
+
+function StatSlider({ stat, value, onChange }) {
+  const [tip, setTip] = useState(false);
+  return (
+    <div style={{marginBottom:12}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}>
+        <div style={{display:"flex",alignItems:"center",gap:6,flex:1,minWidth:0}}>
+          <div style={{width:8,height:8,borderRadius:2,background:stat.color,flexShrink:0}}/>
+          <span style={{fontSize:11,fontWeight:600,color:"#e2e8f0",fontFamily:"'DM Mono',monospace",
+            whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{stat.short}</span>
+          <button onClick={()=>setTip(v=>!v)} style={{
+            width:18,height:18,borderRadius:9,border:`1px solid ${tip?"rgba(245,158,11,0.6)":"rgba(255,255,255,0.15)"}`,
+            background:tip?"rgba(245,158,11,0.15)":"rgba(255,255,255,0.05)",
+            color:tip?"#f59e0b":"#475569",fontSize:9,cursor:"pointer",flexShrink:0,
+            display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,
+            transition:"all 0.15s",padding:0}}>?</button>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:5,flexShrink:0}}>
+          <input type="number" min={0} max={50} value={value}
+            onChange={e=>onChange(Math.max(0,Math.min(50,parseInt(e.target.value)||0)))}
+            style={{width:38,background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.1)",
+              borderRadius:4,color:"#fff",fontSize:12,textAlign:"center",padding:"2px 3px",
+              fontFamily:"'DM Mono',monospace"}}/>
+          <span style={{fontSize:10,color:"#64748b",width:12}}>%</span>
+        </div>
+      </div>
+      {tip && (
+        <div style={{background:"#1e293b",border:`1px solid ${stat.color}55`,borderRadius:8,
+          padding:"10px 12px",marginBottom:8,fontSize:11,lineHeight:1.65,
+          boxShadow:"0 4px 20px rgba(0,0,0,0.4)"}}>
+          <div style={{fontWeight:700,color:stat.color,marginBottom:5,fontSize:12}}>{stat.label}</div>
+          <div style={{color:"#94a3b8",marginBottom:7}}>{stat.desc}</div>
+          <div style={{background:"rgba(245,158,11,0.07)",borderLeft:`2px solid ${stat.color}`,
+            padding:"5px 8px",borderRadius:"0 4px 4px 0",marginBottom:6}}>
+            <span style={{color:"#fbbf24",fontWeight:600}}>📊 </span>
+            <span style={{color:"#cbd5e1",fontSize:10}}>{stat.fact}</span>
+          </div>
+          <div style={{color:"#64748b",fontSize:10,fontStyle:"italic"}}>💡 {stat.tip}</div>
+        </div>
+      )}
+      {/* Bigger touch-friendly slider track */}
+      <div style={{position:"relative",height:6,borderRadius:3,background:"rgba(255,255,255,0.08)",marginTop:2}}>
+        <div style={{position:"absolute",left:0,top:0,height:"100%",borderRadius:3,
+          background:stat.color,width:`${Math.min(100,(value/50)*100)}%`,
+          transition:"width 0.1s",boxShadow:`0 0 8px ${stat.color}55`}}/>
+        <input type="range" min={0} max={50} value={value}
+          onChange={e=>onChange(parseInt(e.target.value))}
+          style={{position:"absolute",left:0,top:-10,width:"100%",height:26,
+            opacity:0,cursor:"pointer",margin:0,WebkitAppearance:"none"}}/>
+      </div>
+    </div>
+  );
+}
+
+function MatchupRow({ a, b, weights, overrides, onOverride, round, compact=false, overlaySettings={} }) {
+  const w = pickWinner(a,b,weights,overrides,overlaySettings);
+  const l = w===a?b:a;
+  const sa = Math.round(computeScore(a,weights,overlaySettings));
+  const sb = Math.round(computeScore(b,weights,overlaySettings));
+  const wp = winPct(a,b,weights,overlaySettings);
+  const ta = TEAMS[a]||{seed:0}, tb = TEAMS[b]||{seed:0};
+  const tw = w===a?ta:tb, tl = w===a?tb:ta;
+  const hasOverride = overrides[`${a}|${b}`]||overrides[`${b}|${a}`];
+
+  return (
+    <div style={{background:"rgba(255,255,255,0.03)",borderRadius:8,overflow:"hidden",
+      border:`1px solid ${hasOverride?"rgba(251,191,36,0.4)":"rgba(255,255,255,0.06)"}`,
+      marginBottom:5}}>
+      {[
+        [w, tw, true,  w===a?sa:sb, wp],
+        [l, tl, false, w===a?sb:sa, 100-wp]
+      ].map(([name,t,isW,score,pct],ti) => {
+        const hasInj = overlaySettings.injuries && INJURIES[name];
+        const guardVal = overlaySettings.guardExp ? (GUARD_EXP[name]||2) : null;
+        const coachVal = overlaySettings.coaching ? (COACHING[name]?.exp||DEFAULT_COACHING) : null;
+        return (
+          <div key={name}
+            onClick={()=>onOverride&&onOverride(a,b,name)}
+            style={{display:"flex",alignItems:"center",gap:8,
+              padding:"9px 10px",minHeight:44,
+              background:isW?"rgba(255,255,255,0.07)":"transparent",
+              borderTop:ti===1?"1px solid rgba(255,255,255,0.05)":"none",
+              cursor:"pointer",WebkitTapHighlightColor:"transparent"}}
+          >
+            <span style={{background:SEED_COL(t.seed),color:"#000",fontWeight:800,
+              fontSize:9,minWidth:18,height:18,borderRadius:3,flexShrink:0,
+              display:"flex",alignItems:"center",justifyContent:"center"}}>{t.seed}</span>
+            <span style={{flex:1,fontSize:13,fontWeight:isW?700:400,
+              color:isW?"#f1f5f9":"#64748b",
+              whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{name}</span>
+            {hasInj && <span style={{fontSize:9,color:"#f87171"}} title={INJURIES[name].note}>⚠</span>}
+            {guardVal!==null && guardVal>=3.5 && <span style={{fontSize:9}} title="Sr guard exp">🎓</span>}
+            {coachVal!==null && coachVal>=4.0 && <span style={{fontSize:9}} title="Elite coach">🏆</span>}
+            <span style={{fontSize:10,fontFamily:"'DM Mono',monospace",
+              color:isW?"#64748b":"#334155",minWidth:24,textAlign:"right"}}>{score}</span>
+            <span style={{fontSize:11,fontWeight:700,fontFamily:"'DM Mono',monospace",
+              color:isW?"#4ade80":"#334155",minWidth:34,textAlign:"right"}}>{pct}%</span>
+            {isW && <span style={{fontSize:10,color:hasOverride?"#fbbf24":"#4ade80",minWidth:12}}>
+              {hasOverride?"⚡":"✓"}
+            </span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RegionColumn({ region, sim, weights, overrides, onOverride, overlaySettings={} }) {
+  const [round, setRound] = useState("R1");
+  const RCOLS = {East:"#38bdf8",West:"#4ade80",Midwest:"#f87171",South:"#a78bfa"};
+  const color = RCOLS[region]||"#94a3b8";
+  const ROUNDS = {R1:"Round of 64",R2:"Round of 32",S16:"Sweet 16",E8:"Elite 8"};
+
+  const roundPairs = {
+    R1: sim.pairs,
+    R2: sim.r2p,
+    S16: sim.r3p,
+    E8: [[sim.r3[0],sim.r3[1]]],
+  };
+
+  return (
+    <div style={{background:"rgba(15,23,42,0.6)",border:`1px solid ${color}22`,
+      borderRadius:10,padding:12,backdropFilter:"blur(4px)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+        <div>
+          <div style={{fontSize:9,fontWeight:700,color,textTransform:"uppercase",
+            letterSpacing:"0.12em",fontFamily:"'DM Mono',monospace"}}>{region}</div>
+          <div style={{fontSize:11,color:"#94a3b8",marginTop:1}}>
+            → <span style={{color:"#f1f5f9",fontWeight:600}}>{sim.champ}</span>
+          </div>
+        </div>
+        <div style={{display:"flex",gap:2}}>
+          {Object.keys(ROUNDS).map(r=>(
+            <button key={r} onClick={()=>setRound(r)} style={{
+              padding:"2px 6px",fontSize:8,borderRadius:3,border:"none",cursor:"pointer",
+              fontFamily:"'DM Mono',monospace",fontWeight:700,
+              background:round===r?color:"rgba(255,255,255,0.05)",
+              color:round===r?"#000":"#475569",transition:"all 0.1s"
+            }}>{r}</button>
+          ))}
+        </div>
+      </div>
+      {(roundPairs[round]||[]).map(([a,b],i)=>(
+        <MatchupRow key={i} a={a} b={b} weights={weights} overrides={overrides}
+          onOverride={onOverride} round={round} compact={round==="R1"}
+          overlaySettings={overlaySettings}/>
+      ))}
+    </div>
+  );
+}
+
+function ChampionDisplay({ champion, ffw, ff, weights, overrides, onOverride, overlaySettings={} }) {
+  const cp = winPct(ffw[0],ffw[1],weights,overlaySettings);
+  const champPct = champion===ffw[0]?cp:100-cp;
+  const t = TEAMS[champion]||{seed:"?"};
+  return (
+    <div style={{background:"linear-gradient(135deg,rgba(245,158,11,0.1),rgba(15,23,42,0.95))",
+      border:"1px solid rgba(245,158,11,0.35)",borderRadius:12,padding:16,
+      boxShadow:"0 0 40px rgba(245,158,11,0.08)"}}>
+      <div style={{textAlign:"center",marginBottom:14}}>
+        <div style={{fontSize:9,color:"#f59e0b",fontWeight:700,textTransform:"uppercase",
+          letterSpacing:"0.15em",fontFamily:"'DM Mono',monospace"}}>National Champion</div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginTop:6}}>
+          <span style={{background:SEED_COL(t.seed),color:"#000",fontWeight:800,
+            fontSize:10,width:20,height:20,borderRadius:3,display:"flex",alignItems:"center",
+            justifyContent:"center"}}>{t.seed}</span>
+          <span style={{fontSize:20,fontWeight:800,color:"#f59e0b",letterSpacing:"-0.02em"}}>
+            {champion}
+          </span>
+          <span style={{fontSize:13,color:"#94a3b8",fontFamily:"'DM Mono',monospace"}}>
+            {champPct}%
+          </span>
+        </div>
+      </div>
+      <div style={{marginBottom:10}}>
+        <div style={{fontSize:8,color:"#475569",textTransform:"uppercase",letterSpacing:"0.1em",
+          marginBottom:6,fontFamily:"'DM Mono',monospace"}}>Final Four</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+          {ff.map(([a,b],i)=>(
+            <MatchupRow key={i} a={a} b={b} weights={weights} overrides={overrides}
+              onOverride={onOverride} round="FF" overlaySettings={overlaySettings}/>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div style={{fontSize:8,color:"#475569",textTransform:"uppercase",letterSpacing:"0.1em",
+          marginBottom:6,fontFamily:"'DM Mono',monospace"}}>Championship</div>
+        <MatchupRow a={ffw[0]} b={ffw[1]} weights={weights} overrides={overrides}
+          onOverride={onOverride} round="Champ" overlaySettings={overlaySettings}/>
+      </div>
+    </div>
+  );
+}
+
+function TeamDetail({ name, weights }) {
+  if (!name || !TEAMS[name]) return null;
+  const t = TEAMS[name];
+  const score = computeScore(name,weights);
+  const total = Object.values(weights).reduce((a,b)=>a+b,0)||1;
+  return (
+    <div style={{background:"rgba(15,23,42,0.8)",border:"1px solid rgba(255,255,255,0.08)",
+      borderRadius:10,padding:12}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
+        <span style={{background:SEED_COL(t.seed),color:"#000",fontWeight:800,
+          fontSize:11,width:22,height:22,borderRadius:4,display:"flex",alignItems:"center",
+          justifyContent:"center"}}>{t.seed}</span>
+        <div>
+          <div style={{fontSize:14,fontWeight:700,color:"#f1f5f9"}}>{name}</div>
+          <div style={{fontSize:10,color:"#64748b"}}>{t.conf} · Score: <span style={{color:"#f59e0b",fontWeight:700}}>{Math.round(score)}</span></div>
+        </div>
+      </div>
+      <div style={{display:"flex",flexDirection:"column",gap:4}}>
+        {STATS.map(s=>{
+          const raw = s.key==="seed"
+            ? ((17-t.seed)/16*0.6 + (CONF_TIER[t.conf]||5)/10*0.4)
+            : s.key==="kenpom" ? 1-(t.kenpom-1)/360
+            : (t[s.key]||5)/10;
+          const w = (weights[s.key]||0)/total;
+          const contrib = raw*w*100;
+          return (
+            <div key={s.key} style={{display:"flex",alignItems:"center",gap:6}}>
+              <div style={{width:6,height:6,borderRadius:1,background:s.color,flexShrink:0}}/>
+              <span style={{fontSize:10,color:"#64748b",fontFamily:"'DM Mono',monospace",minWidth:52}}>{s.short}</span>
+              <div style={{flex:1,height:4,background:"rgba(255,255,255,0.06)",borderRadius:2,overflow:"hidden"}}>
+                <div style={{height:"100%",background:s.color,width:`${raw*100}%`,borderRadius:2}}/>
+              </div>
+              <span style={{fontSize:9,color:"#94a3b8",fontFamily:"'DM Mono',monospace",minWidth:28}}>
+                {(raw*10).toFixed(1)}/10
+              </span>
+              <span style={{fontSize:9,color:s.color,fontFamily:"'DM Mono',monospace",minWidth:28,textAlign:"right"}}>
+                +{contrib.toFixed(1)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
+// ONBOARDING MODAL
+// ═══════════════════════════════════════════════════════════════
+function OnboardingModal({ onClose }) {
+  const [step, setStep] = useState(0);
+  const steps = [
+    {icon:"🏀", title:"Welcome to BracketLab 2026", body:"Build a smarter March Madness bracket by setting how much each statistic matters to you. The model recalculates all 63 games instantly as you adjust.", cta:"Get Started"},
+    {icon:"⚖️", title:"How the weights work", body:"Each slider controls how much that stat influences picks. Drag KenPom higher if you trust analytics. Drag Form higher if you believe in hot teams. Numbers auto-normalize to 100%.", cta:"Got it"},
+    {icon:"🎯", title:"Three overlays included", body:"Toggle real-world adjustments on top of the stats: Injuries (current player statuses), Guard Experience (senior/junior bonuses), and Coaching pedigree. Each can be scaled independently.", cta:"Nice"},
+    {icon:"⚡", title:"Overrides, saving & printing", body:"Click any matchup row to force a winner — it cascades through the bracket automatically. Save multiple versions to compare. Hit \"Print Bracket\" for a clean printable layout. Reopen this guide any time with ? Help.", cta:"Build my bracket →"},
+  ];
+  const s = steps[step];
+  return (
+    <div style={{position:"fixed",inset:0,zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(2,8,23,0.92)",backdropFilter:"blur(8px)",padding:20}}>
+      <div style={{background:"#0f172a",border:"1px solid rgba(245,158,11,0.35)",borderRadius:16,padding:32,maxWidth:420,width:"100%",boxShadow:"0 0 60px rgba(245,158,11,0.15)",position:"relative"}}>
+        <button onClick={onClose} style={{position:"absolute",top:14,right:16,background:"none",border:"none",color:"#475569",cursor:"pointer",fontSize:20,lineHeight:1,padding:0}}>✕</button>
+        <div style={{textAlign:"center",marginBottom:24}}>
+          <div style={{fontSize:44,marginBottom:12}}>{s.icon}</div>
+          <div style={{fontSize:19,fontWeight:800,color:"#f1f5f9",marginBottom:10,letterSpacing:"-0.02em"}}>{s.title}</div>
+          <div style={{fontSize:13,color:"#94a3b8",lineHeight:1.7}}>{s.body}</div>
+        </div>
+        <div style={{display:"flex",justifyContent:"center",gap:6,marginBottom:20}}>
+          {steps.map((_,i)=><div key={i} onClick={()=>setStep(i)} style={{width:i===step?22:6,height:6,borderRadius:3,background:i===step?"#f59e0b":i<step?"rgba(245,158,11,0.35)":"rgba(255,255,255,0.1)",transition:"all 0.2s",cursor:"pointer"}}/>)}
+        </div>
+        <div style={{display:"flex",gap:8}}>
+          {step>0&&<button onClick={()=>setStep(s=>s-1)} style={{flex:1,padding:10,borderRadius:8,border:"1px solid rgba(255,255,255,0.1)",cursor:"pointer",background:"transparent",color:"#64748b",fontWeight:600,fontSize:12}}>← Back</button>}
+          <button onClick={()=>step<steps.length-1?setStep(s=>s+1):onClose()} style={{flex:2,padding:"10px 20px",borderRadius:8,border:"none",cursor:"pointer",background:"#f59e0b",color:"#000",fontWeight:700,fontSize:13,boxShadow:"0 0 20px rgba(245,158,11,0.3)"}}>{s.cta}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UPSET BUDGET NUDGE
+// ═══════════════════════════════════════════════════════════════
+function UpsetBudget({ result }) {
+  let n = 0;
+  for (const sim of Object.values(result.sims)) {
+    [...sim.r1,...sim.r2].forEach(w=>{ if(TEAMS[w]?.seed>=10) n++; });
+  }
+  result.ffw.forEach(w=>{ if(TEAMS[w]?.seed>=10) n++; });
+  if (TEAMS[result.champion]?.seed>=10) n++;
+  if (n >= 3) return null;
+  const c = n===0 ? "#f87171" : "#fbbf24";
+  return (
+    <div style={{background:`${c}11`,border:`1px solid ${c}44`,borderRadius:8,padding:"9px 11px",marginBottom:10,display:"flex",gap:8,alignItems:"flex-start"}}>
+      <span style={{fontSize:15,flexShrink:0}}>🎲</span>
+      <div>
+        <div style={{fontSize:10,fontWeight:700,color:c,marginBottom:2}}>Upset Budget Warning</div>
+        <div style={{fontSize:9,color:"#94a3b8",lineHeight:1.5}}>{n===0?"Zero double-digit seed wins — that has never happened in tournament history.":`Only ${n} double-digit win${n>1?"s":""}. Historically 4–6 happen every year.`}</div>
+        <div style={{fontSize:9,color:"#64748b",marginTop:2}}>Raise Form or TOV Diff to give underdogs a chance.</div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// WEIGHT SANITY CHECKER
+// ═══════════════════════════════════════════════════════════════
+function SanityChecker({ weights }) {
+  const total = Object.values(weights).reduce((a,b)=>a+b,0)||1;
+  const warns = STATS.filter(s=>Math.round(((weights[s.key]||0)/total)*100)>=35).map(s=>{
+    const p = Math.round(((weights[s.key]||0)/total)*100);
+    const msgs = {seed:"Very chalk — seed-heavy brackets historically underperform in pools.",kenpom:"KenPom dominance is good, but ignoring momentum can miss key upsets.",form:"Over-weighting form can over-value hot streaks that regress.",adjEff:"This high it may over-penalize run-and-gun teams that win ugly."};
+    return {stat:s.short,p,color:s.color,msg:msgs[s.key]||`${s.short} at ${p}% is very high — consider balancing.`};
+  });
+  if (!warns.length) return null;
+  return <div style={{marginBottom:10}}>{warns.map(w=>(
+    <div key={w.stat} style={{background:"rgba(251,191,36,0.06)",border:"1px solid rgba(251,191,36,0.25)",borderRadius:7,padding:"8px 10px",marginBottom:6,display:"flex",gap:7,alignItems:"flex-start"}}>
+      <span style={{fontSize:13,flexShrink:0}}>⚠️</span>
+      <div>
+        <div style={{fontSize:9,fontWeight:700,color:"#fbbf24",marginBottom:2}}>{w.stat} is at {w.p}% of your total</div>
+        <div style={{fontSize:9,color:"#94a3b8",lineHeight:1.4}}>{w.msg}</div>
+      </div>
+    </div>
+  ))}</div>;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PRINT VIEW — full white-background printable layout
+// ═══════════════════════════════════════════════════════════════
+const POOL_PCT = {"Duke":35,"Arizona":18,"Michigan":12,"Florida":14,"Purdue":8,"UConn":6,"Iowa State":5,"Houston":5,"Mich. State":4,"Illinois":4,"Vanderbilt":3,"Arkansas":3,"Wisconsin":2,"Nebraska":2,"Virginia":2,"Tennessee":2,"N Carolina":2,"Kansas":2,"Alabama":2,"St. John's":1,"Texas Tech":1,"Miami FL":1,"Gonzaga":1,"Saint Mary's":1};
+
+function PrintView({ result, weights, overlaySettings, bracketName, onClose }) {
+  const activeOv = [overlaySettings.injuries&&"Injuries",overlaySettings.guardExp&&"Guard Exp",overlaySettings.coaching&&"Coaching"].filter(Boolean).join(", ")||"None";
+  const topW = STATS.filter(s=>(weights[s.key]||0)>0).sort((a,b)=>(weights[b.key]||0)-(weights[a.key]||0)).slice(0,5).map(s=>`${s.short} ${weights[s.key]}%`).join(" · ");
+  const RCOLS = {East:"#1565c0",West:"#1b5e20",Midwest:"#b71c1c",South:"#4a148c"};
+  return (
+    <div style={{position:"fixed",inset:0,zIndex:900,background:"#fff",overflowY:"auto",fontFamily:"Arial,sans-serif"}}>
+      {/* Instruction bar */}
+      <div className="no-print-bar" style={{background:"#0f172a",padding:"12px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",position:"sticky",top:0,zIndex:10}}>
+        <div style={{color:"#94a3b8",fontSize:12}}>
+          🖨 <strong style={{color:"#f1f5f9"}}>Ready to print!</strong> &nbsp;Press <kbd style={{background:"#334155",padding:"2px 7px",borderRadius:4,color:"#f1f5f9",fontSize:11,fontFamily:"monospace"}}>Ctrl+P</kbd> (Win) or <kbd style={{background:"#334155",padding:"2px 7px",borderRadius:4,color:"#f1f5f9",fontSize:11,fontFamily:"monospace"}}>⌘P</kbd> (Mac)
+        </div>
+        <div style={{display:"flex",gap:8}}>
+          <button onClick={()=>window.print()} style={{padding:"7px 16px",borderRadius:6,border:"none",cursor:"pointer",background:"#f59e0b",color:"#000",fontWeight:700,fontSize:12}}>Print Now</button>
+          <button onClick={onClose} style={{padding:"7px 16px",borderRadius:6,border:"1px solid rgba(255,255,255,0.15)",cursor:"pointer",background:"transparent",color:"#94a3b8",fontWeight:600,fontSize:12}}>← Back to Bracket</button>
+        </div>
+      </div>
+      <div style={{padding:"20px 24px",maxWidth:1100,margin:"0 auto",color:"#000"}}>
+        <div style={{textAlign:"center",borderBottom:"3px solid #000",paddingBottom:10,marginBottom:16}}>
+          <div style={{fontSize:22,fontWeight:800}}>🏀 2026 NCAA March Madness — {bracketName||"My Bracket"}</div>
+          <div style={{fontSize:12,marginTop:4,color:"#333"}}>Champion: <strong>{result.champion}</strong> &nbsp;·&nbsp; Confidence: <strong>{result.confidence}%</strong> &nbsp;·&nbsp; Overlays: {activeOv}</div>
+          <div style={{fontSize:10,color:"#555",marginTop:2}}>Top weights: {topW}</div>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:18}}>
+          {Object.entries(result.sims).map(([region,sim])=>{
+            const col = RCOLS[region]||"#333";
+            return (
+              <div key={region} style={{border:`2px solid ${col}`,borderRadius:8,overflow:"hidden"}}>
+                <div style={{background:col,padding:"4px 10px",color:"#fff",fontWeight:700,fontSize:11,textTransform:"uppercase",letterSpacing:"0.1em"}}>{region} Region → {sim.champ}</div>
+                {[{label:"Round of 64",pairs:sim.pairs},{label:"Round of 32",pairs:sim.r2p},{label:"Sweet 16",pairs:sim.r3p},{label:"Elite 8",pairs:[[sim.r3[0],sim.r3[1]]]}].map(({label,pairs})=>(
+                  <div key={label} style={{padding:"4px 8px",borderTop:"1px solid #eee"}}>
+                    <div style={{fontSize:8,color:"#888",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:3}}>{label}</div>
+                    {pairs.map(([a,b],i)=>{
+                      const win=pickWinner(a,b,weights,{},overlaySettings),lose=win===a?b:a;
+                      const p=winPct(a,b,weights,overlaySettings),wp=win===a?p:100-p;
+                      const wt=TEAMS[win]||{seed:0},lt=TEAMS[lose]||{seed:0};
+                      return (
+                        <div key={i} style={{display:"flex",alignItems:"center",gap:6,padding:"2px 0",borderBottom:"1px dashed #f0f0f0"}}>
+                          <span style={{background:SEED_COL(wt.seed),color:"#000",fontWeight:800,fontSize:7,minWidth:14,height:14,borderRadius:2,display:"flex",alignItems:"center",justifyContent:"center"}}>{wt.seed}</span>
+                          <span style={{fontSize:10,fontWeight:700,flex:1}}>{win}</span>
+                          <span style={{fontSize:8,color:"#aaa"}}>def.</span>
+                          <span style={{background:"#eee",color:"#888",fontWeight:600,fontSize:7,minWidth:14,height:14,borderRadius:2,display:"flex",alignItems:"center",justifyContent:"center"}}>{lt.seed}</span>
+                          <span style={{fontSize:9,color:"#666",minWidth:60,overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}}>{lose}</span>
+                          <span style={{fontSize:9,color:"#444",fontFamily:"monospace",minWidth:28,textAlign:"right"}}>{wp}%</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+        <div style={{border:"3px solid #b8860b",borderRadius:10,padding:16,background:"#fffdf0"}}>
+          <div style={{fontSize:14,fontWeight:800,textAlign:"center",marginBottom:12,color:"#b8860b",textTransform:"uppercase",letterSpacing:"0.1em"}}>Final Four & Championship</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr auto 1fr",gap:16,alignItems:"center"}}>
+            {[0,1].map(i=>{
+              const [a,b]=result.ff[i],win=pickWinner(a,b,weights,{},overlaySettings),lose=win===a?b:a;
+              const p=winPct(a,b,weights,overlaySettings),wp=win===a?p:100-p;
+              const wt=TEAMS[win]||{seed:0};
+              return (
+                <div key={i} style={{padding:"0 8px",borderRight:i===0?"1px solid #e5e7eb":"none"}}>
+                  <div style={{fontSize:8,color:"#888",fontWeight:700,textTransform:"uppercase",marginBottom:6}}>{["Semifinal 1 — East vs. West","Semifinal 2 — Midwest vs. South"][i]}</div>
+                  <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                    <span style={{background:SEED_COL(wt.seed),color:"#000",fontWeight:800,fontSize:8,minWidth:16,height:16,borderRadius:2,display:"flex",alignItems:"center",justifyContent:"center"}}>{wt.seed}</span>
+                    <span style={{fontSize:12,fontWeight:700}}>{win}</span>
+                    <span style={{fontSize:10,color:"#555"}}>{wp}%</span>
+                  </div>
+                  <div style={{fontSize:9,color:"#888",paddingLeft:22}}>over {lose} ({100-wp}%)</div>
+                </div>
+              );
+            })}
+            <div style={{textAlign:"center"}}>
+              <div style={{fontSize:9,color:"#b8860b",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:6}}>Champion</div>
+              <div style={{fontSize:20,fontWeight:800,color:"#b8860b"}}>{result.champion}</div>
+              <div style={{fontSize:10,color:"#888",marginTop:2}}>#{TEAMS[result.champion]?.seed} seed · {TEAMS[result.champion]?.conf}</div>
+              <div style={{fontSize:10,color:"#555",marginTop:4}}>Model confidence: {result.confidence}%</div>
+            </div>
+          </div>
+        </div>
+        <div style={{textAlign:"center",marginTop:12,fontSize:9,color:"#bbb"}}>Generated by BracketLab 2026 · {new Date().toLocaleDateString()}</div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [weights, setWeights] = useState(DEFAULT_WEIGHTS);
+  const [overrides, setOverrides] = useState({});
+  const [activeTab, setActiveTab] = useState("bracket");
+  const [inspectTeam, setInspectTeam] = useState(null);
+  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [printMode, setPrintMode] = useState(false);
+  const [bracketName, setBracketName] = useState("");
+  const [savedBrackets, setSavedBrackets] = useState([]);
+  const [poolSize, setPoolSize] = useState("Medium");
+  const [overlaySettings, setOverlaySettings] = useState({
+    injuries: true,  injuryStrength: 1.0,
+    guardExp: true,  guardStrength: 1.0,
+    coaching: true,  coachStrength: 1.0,
+  });
+
+  const setOverlay = useCallback((key, val) => {
+    setOverlaySettings(s => ({...s, [key]: val}));
+  }, []);
+
+  // Load shared bracket from URL hash (#b=...) on first mount
+  useEffect(() => {
+    try {
+      const hash = window.location.hash;
+      if (hash.startsWith('#b=')) {
+        const decoded = JSON.parse(atob(hash.slice(3)));
+        if (decoded.w) setWeights(decoded.w);
+        if (decoded.os) setOverlaySettings({
+          injuries: decoded.os.inj ?? true,
+          injuryStrength: decoded.os.is ?? 1.0,
+          guardExp: decoded.os.ge ?? true,
+          guardStrength: decoded.os.gs ?? 1.0,
+          coaching: decoded.os.co ?? true,
+          coachStrength: decoded.os.cs ?? 1.0,
+        });
+        setShowOnboarding(false);
+      }
+    } catch(e) { /* invalid hash — ignore */ }
+  }, []);
+
+  const result = simBracket(weights, overrides, overlaySettings);
+  const totalPct = Object.values(weights).reduce((a,b)=>a+b,0);
+
+  const setWeight = useCallback((key, val) => {
+    setWeights(w => ({...w, [key]:val}));
+  }, []);
+
+  const handleOverride = useCallback((a, b, winner) => {
+    const key = `${a}|${b}`;
+    const key2 = `${b}|${a}`;
+    setOverrides(prev => {
+      const next = {...prev};
+      if (next[key]===winner||next[key2]===winner) {
+        delete next[key]; delete next[key2];
+      } else {
+        delete next[key2];
+        next[key] = winner;
+      }
+      return next;
+    });
+  }, []);
+
+  const resetWeights = () => setWeights(DEFAULT_WEIGHTS);
+  const resetOverrides = () => setOverrides({});
+  const overrideCount = Object.keys(overrides).length;
+  const handlePrint = () => setPrintMode(true);
+
+  const saveBracket = () => {
+    const name = bracketName || `Bracket ${savedBrackets.length + 1}`;
+    setSavedBrackets(s => [...s, {name, weights:{...weights}, overlaySettings:{...overlaySettings}, champion:result.champion, confidence:result.confidence, ts:Date.now()}]);
+    setBracketName("");
+  };
+
+  const shareUrl = () => {
+    const encoded = btoa(JSON.stringify({
+      w: weights,
+      os: {
+        inj: overlaySettings.injuries,
+        is: overlaySettings.injuryStrength,
+        ge: overlaySettings.guardExp,
+        gs: overlaySettings.guardStrength,
+        co: overlaySettings.coaching,
+        cs: overlaySettings.coachStrength,
+      }
+    }));
+    const url = `${window.location.origin}${window.location.pathname}#b=${encoded}`;
+    if (navigator.share) {
+      navigator.share({ title: 'My BracketLab 2026 Bracket', url })
+        .catch(() => copyToClipboard(url));
+    } else {
+      copyToClipboard(url);
+    }
+  };
+
+  const copyToClipboard = (url) => {
+    navigator.clipboard?.writeText(url)
+      .then(() => alert('✅ Link copied! Send it to anyone — they\'ll see your exact bracket.'))
+      .catch(() => prompt('Copy this link:', url));
+  };
+
+  const confColor = result.confidence >= 75 ? "#f87171" : result.confidence >= 65 ? "#fbbf24" : "#4ade80";
+  const confLabel = result.confidence >= 75 ? "Very Chalk" : result.confidence >= 65 ? "Moderate" : "Bold Picks";
+
+  const REGION_COLORS = {East:"#38bdf8",West:"#4ade80",Midwest:"#f87171",South:"#a78bfa"};
+
+  if (printMode) return <PrintView result={result} weights={weights} overlaySettings={overlaySettings} bracketName={bracketName} onClose={()=>setPrintMode(false)}/>;
+
+  const PRESETS = [
+    {label:"V4 Default",w:DEFAULT_WEIGHTS},
+    {label:"Stats Heavy",w:{kenpom:40,adjOffEff:10,adjDefEff:10,adjEff:10,tovDiff:5,efgDiff:5,offReb:5,threeD:5,ftRate:3,roadNeutral:2,seed:15,form:5}},
+    {label:"Pure Chalk",w:{kenpom:8,adjOffEff:3,adjDefEff:3,adjEff:5,tovDiff:4,efgDiff:4,offReb:3,threeD:4,ftRate:4,roadNeutral:4,seed:50,form:8}},
+    {label:"Chaos",w:{kenpom:10,adjOffEff:3,adjDefEff:3,adjEff:3,tovDiff:10,efgDiff:5,offReb:5,threeD:5,ftRate:6,roadNeutral:20,seed:10,form:30}},
+  ];
+
+  return (
+    <div style={{minHeight:"100vh",background:"#020817",color:"#e2e8f0",
+      fontFamily:"'DM Sans',system-ui,sans-serif",paddingBottom:72}}>
+
+      {showOnboarding && <OnboardingModal onClose={()=>setShowOnboarding(false)}/>}
+
+      {/* Full-screen weights drawer backdrop */}
+      {sidebarOpen && (
+        <div onClick={()=>setSidebarOpen(false)}
+          style={{position:"fixed",inset:0,zIndex:498,background:"rgba(0,0,0,0.7)",
+            backdropFilter:"blur(3px)"}}/>
+      )}
+
+      {/* ── WEIGHTS DRAWER (slides up from bottom on mobile) ── */}
+      <div style={{
+        position:"fixed",bottom:0,left:0,right:0,zIndex:500,
+        background:"#0f172a",borderTop:"1px solid rgba(255,255,255,0.1)",
+        borderRadius:"16px 16px 0 0",
+        transform:sidebarOpen?"translateY(0)":"translateY(100%)",
+        transition:"transform 0.3s cubic-bezier(0.4,0,0.2,1)",
+        maxHeight:"90vh",overflowY:"auto",
+        boxShadow:"0 -8px 40px rgba(0,0,0,0.5)"
+      }} className="weights-drawer">
+        {/* Drag handle */}
+        <div style={{display:"flex",justifyContent:"center",padding:"12px 0 6px"}}>
+          <div style={{width:36,height:4,borderRadius:2,background:"rgba(255,255,255,0.2)"}}/>
+        </div>
+        <div style={{padding:"0 16px 16px"}}>
+          {/* Drawer header */}
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",
+            marginBottom:16,paddingBottom:12,borderBottom:"1px solid rgba(255,255,255,0.08)"}}>
+            <div>
+              <div style={{fontSize:16,fontWeight:800,color:"#f1f5f9"}}>⚙ Build Your Model</div>
+              <div style={{fontSize:11,color:"#475569",marginTop:2}}>
+                Set how much each stat matters · auto-normalizes to 100%
+              </div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <span style={{fontSize:13,fontFamily:"'DM Mono',monospace",fontWeight:700,
+                color:Math.abs(totalPct-100)<1?"#4ade80":totalPct>100?"#f87171":"#fbbf24"}}>
+                {totalPct}%
+              </span>
+              <button onClick={()=>setSidebarOpen(false)} style={{
+                padding:"10px 20px",borderRadius:8,border:"none",background:"#f59e0b",
+                color:"#000",cursor:"pointer",fontFamily:"'DM Mono',monospace",
+                fontWeight:700,fontSize:13,boxShadow:"0 0 16px rgba(245,158,11,0.3)"}}>
+                Done ✓
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Presets */}
+          <div style={{marginBottom:16}}>
+            <div style={{fontSize:10,color:"#475569",fontFamily:"'DM Mono',monospace",
+              textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:8}}>Quick Presets</div>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {PRESETS.map(p=>(
+                <button key={p.label} onClick={()=>setWeights(p.w)} style={{
+                  padding:"7px 12px",fontSize:11,borderRadius:6,fontWeight:600,
+                  border:"1px solid rgba(255,255,255,0.12)",cursor:"pointer",
+                  background:"rgba(255,255,255,0.05)",color:"#94a3b8",
+                  WebkitTapHighlightColor:"transparent"}}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {Math.abs(totalPct-100)>2 && (
+            <div style={{padding:"8px 10px",borderRadius:6,background:"rgba(248,113,113,0.1)",
+              border:"1px solid rgba(248,113,113,0.3)",marginBottom:12,fontSize:11,
+              color:"#fca5a5",fontFamily:"'DM Mono',monospace"}}>
+              ⚠ {totalPct}% total — auto-normalizes to 100%
+            </div>
+          )}
+
+          {STATS.map(s=><StatSlider key={s.key} stat={s} value={weights[s.key]||0} onChange={v=>setWeight(s.key,v)}/>)}
+
+          <div style={{paddingTop:10,borderTop:"1px solid rgba(255,255,255,0.06)",marginTop:4}}>
+            <SanityChecker weights={weights}/>
+            <UpsetBudget result={result}/>
+          </div>
+
+          {/* Overlays */}
+          <div style={{marginTop:16,paddingTop:14,borderTop:"1px solid rgba(255,255,255,0.08)"}}>
+            <div style={{fontSize:11,fontWeight:700,color:"#94a3b8",textTransform:"uppercase",
+              letterSpacing:"0.1em",fontFamily:"'DM Mono',monospace",marginBottom:12}}>Overlays</div>
+
+            {/* Injury overlay */}
+            {[
+              {key:"injuries",label:"Injuries",icon:"⚠️",color:"#f87171",
+               desc:"Applies score penalties for OUT/QUEST/D2D players",
+               strengthKey:"injuryStrength",levels:[["0.5","Half"],["1.0","Full"],["1.5","Heavy"]]},
+              {key:"guardExp",label:"Guard Experience",icon:"🎓",color:"#38bdf8",
+               desc:"Jr/Sr guard bonus — max +4, bonus only",
+               strengthKey:"guardStrength",levels:[["0.5","Mild"],["1.0","Normal"],["2.0","Strong"]]},
+              {key:"coaching",label:"Coaching Pedigree",icon:"🏆",color:"#fbbf24",
+               desc:"Tournament experience — 4.0 = Izzo/Hurley/Sampson",
+               strengthKey:"coachStrength",levels:[["0.5","Subtle"],["1.0","Moderate"],["2.0","Heavy"]]},
+            ].map(ov=>(
+              <div key={ov.key} style={{marginBottom:12,padding:"12px",borderRadius:10,
+                background:overlaySettings[ov.key]?`${ov.color}11`:"rgba(255,255,255,0.03)",
+                border:`1px solid ${overlaySettings[ov.key]?ov.color+"33":"rgba(255,255,255,0.07)"}`}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:overlaySettings[ov.key]?10:0}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8}}>
+                    <span style={{fontSize:16}}>{ov.icon}</span>
+                    <div>
+                      <div style={{fontSize:13,fontWeight:700,color:ov.color}}>{ov.label}</div>
+                      {overlaySettings[ov.key] && <div style={{fontSize:10,color:"#64748b",marginTop:1}}>{ov.desc}</div>}
+                    </div>
+                  </div>
+                  {/* Toggle */}
+                  <button onClick={()=>setOverlay(ov.key,!overlaySettings[ov.key])} style={{
+                    width:44,height:24,borderRadius:12,border:"none",cursor:"pointer",padding:0,
+                    background:overlaySettings[ov.key]?ov.color:"rgba(255,255,255,0.12)",
+                    position:"relative",transition:"background 0.2s",flexShrink:0}}>
+                    <div style={{position:"absolute",top:3,
+                      left:overlaySettings[ov.key]?22:3,
+                      width:18,height:18,borderRadius:9,background:"#fff",
+                      transition:"left 0.2s",boxShadow:"0 1px 4px rgba(0,0,0,0.3)"}}/>
+                  </button>
+                </div>
+                {overlaySettings[ov.key] && (
+                  <div style={{display:"flex",gap:6}}>
+                    {ov.levels.map(([v,lbl])=>(
+                      <button key={v} onClick={()=>setOverlay(ov.strengthKey,parseFloat(v))} style={{
+                        flex:1,padding:"7px 0",fontSize:11,borderRadius:6,border:"none",
+                        cursor:"pointer",fontWeight:700,
+                        background:overlaySettings[ov.strengthKey]===parseFloat(v)?ov.color:"rgba(255,255,255,0.07)",
+                        color:overlaySettings[ov.strengthKey]===parseFloat(v)?"#000":"#64748b"}}>
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          {/* Safe area spacer */}
+          <div style={{height:16}}/>
+        </div>
+      </div>
+
+      {/* ── HEADER ── */}
+      <div className="no-print" style={{
+        background:"rgba(2,8,23,0.97)",borderBottom:"1px solid rgba(255,255,255,0.06)",
+        position:"sticky",top:0,zIndex:200,backdropFilter:"blur(12px)"}}>
+
+        {/* Mobile header row */}
+        <div style={{padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+          <div style={{display:"flex",alignItems:"center",gap:10}}>
+            {/* Logo */}
+            <div>
+              <div style={{fontSize:15,fontWeight:800,color:"#f1f5f9",letterSpacing:"-0.02em",lineHeight:1}}>
+                🏀 <span style={{color:"#f59e0b"}}>BRACKET</span>LAB
+              </div>
+              <div style={{fontSize:8,color:"#334155",fontFamily:"'DM Mono',monospace",
+                letterSpacing:"0.1em",marginTop:1}}>2026 NCAA TOURNAMENT</div>
+            </div>
+          </div>
+
+          {/* Right side: champion + confidence + buttons */}
+          <div style={{display:"flex",alignItems:"center",gap:6}}>
+            {/* Champion mini-badge */}
+            <div style={{background:"rgba(245,158,11,0.1)",border:"1px solid rgba(245,158,11,0.25)",
+              borderRadius:6,padding:"4px 8px",textAlign:"center"}}>
+              <div style={{fontSize:7,color:"#f59e0b",fontFamily:"'DM Mono',monospace",
+                letterSpacing:"0.08em",lineHeight:1}}>PICK</div>
+              <div style={{fontSize:12,fontWeight:800,color:"#fff",lineHeight:1.2,
+                maxWidth:80,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                {result.champion}
+              </div>
+            </div>
+            {/* Confidence badge */}
+            <div style={{background:"rgba(15,23,42,0.8)",border:`1px solid ${confColor}44`,
+              borderRadius:6,padding:"4px 8px",textAlign:"center"}}>
+              <div style={{fontSize:7,color:"#64748b",fontFamily:"'DM Mono',monospace",letterSpacing:"0.06em",lineHeight:1}}>CONF</div>
+              <div style={{fontSize:13,fontWeight:800,color:confColor,fontFamily:"'DM Mono',monospace",lineHeight:1.2}}>{result.confidence}%</div>
+            </div>
+            {/* Weights button */}
+            <button onClick={()=>setSidebarOpen(true)} style={{
+              display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
+              gap:3,padding:"8px 10px",borderRadius:8,border:"1px solid rgba(245,158,11,0.3)",
+              cursor:"pointer",background:"rgba(245,158,11,0.1)",
+              color:"#f59e0b",minWidth:44,minHeight:44}}>
+              <div style={{fontSize:11}}>⚙</div>
+              <div style={{fontSize:8,fontFamily:"'DM Mono',monospace",fontWeight:700,lineHeight:1}}>MODEL</div>
+            </button>
+          </div>
+        </div>
+
+        {/* Override count bar — only shows if overrides active */}
+        {overrideCount>0 && (
+          <div style={{margin:"0 14px 8px",display:"flex",alignItems:"center",gap:8,
+            background:"rgba(251,191,36,0.08)",border:"1px solid rgba(251,191,36,0.25)",
+            borderRadius:8,padding:"7px 12px"}}>
+            <span style={{fontSize:12,color:"#fbbf24",flex:1,fontWeight:600}}>
+              ⚡ {overrideCount} manual override{overrideCount>1?"s":""}
+            </span>
+            <button onClick={resetOverrides} style={{padding:"4px 10px",borderRadius:5,border:"none",
+              cursor:"pointer",background:"rgba(251,191,36,0.2)",color:"#fbbf24",
+              fontSize:10,fontFamily:"'DM Mono',monospace",fontWeight:700}}>clear</button>
+          </div>
+        )}
+      </div>
+
+      {/* ── MAIN CONTENT ── */}
+      <div style={{maxWidth:900,margin:"0 auto",padding:"12px 12px 0"}}>
+
+        {/* ── BRACKET TAB ── */}
+        {activeTab==="bracket" && (
+          <div>
+            {/* Region tabs row */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:6,marginBottom:12}}>
+              {Object.entries({East:"#38bdf8",West:"#4ade80",Midwest:"#f87171",South:"#a78bfa"}).map(([region,color])=>{
+                const sim=result.sims[region];
+                return (
+                  <button key={region} onClick={()=>setActiveRegion&&setActiveRegion(region)}
+                    style={{padding:"8px 4px",borderRadius:8,border:`1px solid ${color}33`,
+                      cursor:"pointer",background:`${color}11`,textAlign:"center",
+                      WebkitTapHighlightColor:"transparent"}}>
+                    <div style={{fontSize:9,fontWeight:700,color,fontFamily:"'DM Mono',monospace",
+                      textTransform:"uppercase",letterSpacing:"0.08em"}}>{region}</div>
+                    <div style={{fontSize:10,fontWeight:700,color:"#f1f5f9",marginTop:2,
+                      whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",
+                      padding:"0 2px"}}>{sim.champ}</div>
+                  </button>
+                );
+              })}
+            </div>
+            {/* All 4 regions stacked */}
+            <div className="bracket-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+              {Object.entries(BRACKET).map(([region])=>(
+                <RegionColumn key={region} region={region} sim={result.sims[region]}
+                  weights={weights} overrides={overrides} onOverride={handleOverride}
+                  overlaySettings={overlaySettings}/>
+              ))}
+            </div>
+            <div style={{marginTop:14}}>
+              <div style={{fontSize:11,fontWeight:700,color:"#f59e0b",fontFamily:"'DM Mono',monospace",
+                textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:8}}>
+                Final Four & Champion
+              </div>
+              <ChampionDisplay champion={result.champion} ffw={result.ffw} ff={result.ff}
+                weights={weights} overrides={overrides} onOverride={handleOverride}
+                overlaySettings={overlaySettings}/>
+            </div>
+          </div>
+        )}
+
+        {/* ── FINAL FOUR TAB ── */}
+        {activeTab==="ff" && (
+          <ChampionDisplay champion={result.champion} ffw={result.ffw} ff={result.ff}
+            weights={weights} overrides={overrides} onOverride={handleOverride}
+            overlaySettings={overlaySettings}/>
+        )}
+
+        {/* ── RANKINGS TAB ── */}
+        {activeTab==="scores" && (
+          <div>
+            <div style={{fontSize:11,color:"#475569",fontFamily:"'DM Mono',monospace",marginBottom:10}}>
+              Tap a team to inspect its stat breakdown.
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:3}}>
+              {Object.keys(TEAMS).map(n=>({n,s:computeScore(n,weights,overlaySettings)}))
+                .sort((a,b)=>b.s-a.s).map(({n,s},i)=>{
+                const t=TEAMS[n];
+                return (
+                  <div key={n} onClick={()=>setInspectTeam(inspectTeam===n?null:n)}
+                    style={{display:"flex",alignItems:"center",gap:8,padding:"10px 12px",
+                      borderRadius:8,cursor:"pointer",minHeight:44,
+                      background:inspectTeam===n?"rgba(245,158,11,0.1)":"rgba(255,255,255,0.025)",
+                      border:`1px solid ${inspectTeam===n?"rgba(245,158,11,0.3)":"rgba(255,255,255,0.05)"}`,
+                      WebkitTapHighlightColor:"transparent"}}>
+                    <span style={{fontSize:10,color:"#334155",fontFamily:"'DM Mono',monospace",
+                      minWidth:24,textAlign:"right"}}>#{i+1}</span>
+                    <span style={{background:SEED_COL(t.seed),color:"#000",fontWeight:800,
+                      fontSize:9,minWidth:18,height:18,borderRadius:3,display:"flex",
+                      alignItems:"center",justifyContent:"center"}}>{t.seed}</span>
+                    <span style={{flex:1,fontSize:13,color:"#e2e8f0",fontWeight:i<8?700:500,
+                      whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n}</span>
+                    {overlaySettings.injuries&&INJURIES[n]&&<span style={{fontSize:10,color:"#f87171"}}>⚠</span>}
+                    {overlaySettings.guardExp&&(GUARD_EXP[n]||2)>=3.5&&<span style={{fontSize:10}}>🎓</span>}
+                    {overlaySettings.coaching&&(COACHING[n]?.exp||DEFAULT_COACHING)>=4.0&&<span style={{fontSize:10}}>🏆</span>}
+                    <span style={{fontSize:10,color:"#475569",fontFamily:"'DM Mono',monospace"}}>{t.conf}</span>
+                    <span style={{fontSize:12,fontWeight:700,fontFamily:"'DM Mono',monospace",
+                      color:i<4?"#f59e0b":i<8?"#94a3b8":i<16?"#38bdf8":"#475569",
+                      minWidth:30,textAlign:"right"}}>{Math.round(s)}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {inspectTeam && (
+              <div style={{marginTop:12}}>
+                <TeamDetail name={inspectTeam} weights={weights}/>
+                {(overlaySettings.injuries||overlaySettings.guardExp||overlaySettings.coaching) && (
+                  <div style={{marginTop:8,background:"rgba(15,23,42,0.8)",
+                    border:"1px solid rgba(255,255,255,0.06)",borderRadius:10,padding:12}}>
+                    <div style={{fontSize:10,color:"#64748b",fontFamily:"'DM Mono',monospace",
+                      fontWeight:700,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:8}}>
+                      Overlay Detail — {inspectTeam}
+                    </div>
+                    {overlaySettings.injuries&&INJURIES[inspectTeam]&&(
+                      <div style={{fontSize:12,color:"#f87171",marginBottom:6}}>
+                        ⚠ <strong>Injury:</strong> {(INJURIES[inspectTeam].adj*overlaySettings.injuryStrength).toFixed(1)} pts — {INJURIES[inspectTeam].note}
+                      </div>
+                    )}
+                    {overlaySettings.guardExp&&(
+                      <div style={{fontSize:12,color:"#38bdf8",marginBottom:6}}>
+                        🎓 <strong>Guard Exp:</strong> {(((GUARD_EXP[inspectTeam]||2)-2)*overlaySettings.guardStrength).toFixed(1)} pts — {GUARD_NOTES[inspectTeam]||`Score: ${GUARD_EXP[inspectTeam]||2}/4`}
+                      </div>
+                    )}
+                    {overlaySettings.coaching&&(
+                      <div style={{fontSize:12,color:"#fbbf24"}}>
+                        🏆 <strong>Coaching:</strong> {(((COACHING[inspectTeam]?.exp||DEFAULT_COACHING)-DEFAULT_COACHING)*overlaySettings.coachStrength).toFixed(1)} pts — {COACHING[inspectTeam]?.note||"Average tournament coach"}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── COMPARE TAB ── */}
+        {activeTab==="compare" && (
+          <div>
+            <div style={{fontSize:13,color:"#94a3b8",marginBottom:4,fontWeight:600}}>How Weights Change Your Bracket</div>
+            <div style={{fontSize:11,color:"#475569",fontFamily:"'DM Mono',monospace",marginBottom:12}}>
+              Strikethrough = same as your picks.
+            </div>
+            <div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
+              <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,minWidth:500}}>
+                <thead>
+                  <tr style={{borderBottom:"1px solid rgba(255,255,255,0.08)"}}>
+                    <th style={{padding:"8px 8px",textAlign:"left",color:"#475569",fontFamily:"'DM Mono',monospace",fontWeight:700,fontSize:9,textTransform:"uppercase"}}>Scenario</th>
+                    {["East","West","Midwest","South","CHAMP"].map(h=>(
+                      <th key={h} style={{padding:"8px 6px",textAlign:"center",color:REGION_COLORS[h]||"#f59e0b",fontFamily:"'DM Mono',monospace",fontWeight:700,fontSize:9,textTransform:"uppercase"}}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["Your Picks",weights,overlaySettings,true],
+                    ["Stats Heavy",{kenpom:40,adjOffEff:10,adjDefEff:10,adjEff:10,tovDiff:5,efgDiff:5,offReb:5,threeD:5,ftRate:3,roadNeutral:2,seed:15,form:5},overlaySettings,false],
+                    ["Chalk",{kenpom:10,adjOffEff:3,adjDefEff:3,adjEff:5,tovDiff:5,efgDiff:5,offReb:4,threeD:5,ftRate:5,roadNeutral:5,seed:50,form:10},overlaySettings,false],
+                    ["Hot Teams",{kenpom:15,adjOffEff:5,adjDefEff:5,adjEff:5,tovDiff:5,efgDiff:5,offReb:5,threeD:5,ftRate:5,roadNeutral:5,seed:20,form:35},overlaySettings,false],
+                    ["Defense",{kenpom:15,adjOffEff:3,adjDefEff:20,adjEff:8,tovDiff:5,efgDiff:5,offReb:4,threeD:25,ftRate:5,roadNeutral:5,seed:15,form:5},overlaySettings,false],
+                    ["Chaos",{kenpom:10,adjOffEff:3,adjDefEff:3,adjEff:3,tovDiff:10,efgDiff:5,offReb:5,threeD:5,ftRate:6,roadNeutral:20,seed:10,form:30},overlaySettings,false],
+                  ].map(([lbl,w,ov,isCur])=>{
+                    const r=simBracket(w,{},ov);
+                    const myT=[result.sims.East.champ,result.sims.West.champ,result.sims.Midwest.champ,result.sims.South.champ,result.champion];
+                    return (
+                      <tr key={lbl} style={{borderBottom:"1px solid rgba(255,255,255,0.04)",
+                        background:isCur?"rgba(245,158,11,0.06)":"transparent"}}>
+                        <td style={{padding:"8px",fontFamily:"'DM Mono',monospace",fontWeight:isCur?700:400,
+                          color:isCur?"#f59e0b":"#64748b",fontSize:isCur?11:9,whiteSpace:"nowrap"}}>
+                          {isCur?"→ Yours":lbl}
+                        </td>
+                        {[r.sims.East.champ,r.sims.West.champ,r.sims.Midwest.champ,r.sims.South.champ,r.champion].map((team,j)=>{
+                          const matches=team===myT[j];
+                          const col=j===4?"#f59e0b":Object.values(REGION_COLORS)[Math.min(j,3)];
+                          const t=TEAMS[team]||{seed:"?"};
+                          return (
+                            <td key={j} style={{padding:"8px 4px",textAlign:"center"}}>
+                              <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:3}}>
+                                <span style={{background:SEED_COL(t.seed),color:"#000",fontWeight:800,
+                                  fontSize:7,minWidth:12,height:12,borderRadius:2,display:"flex",
+                                  alignItems:"center",justifyContent:"center"}}>{t.seed}</span>
+                                <span style={{fontSize:j===4?12:11,fontWeight:isCur||j===4?700:400,
+                                  color:isCur?col:matches?"#334155":"#94a3b8",
+                                  textDecoration:!isCur&&!matches?"line-through":"none",
+                                  opacity:!isCur&&matches?0.35:1,whiteSpace:"nowrap"}}>
+                                  {team}
+                                </span>
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ── POOL STRATEGY TAB ── */}
+        {activeTab==="pool" && (
+          <div>
+            <div style={{fontSize:16,fontWeight:700,color:"#f1f5f9",marginBottom:6}}>💰 Pool Strategy</div>
+            <div style={{fontSize:12,color:"#64748b",marginBottom:16,lineHeight:1.6}}>
+              Being right isn't enough — you need to be <em style={{color:"#94a3b8"}}>differently</em> right. High EV = contrarian pick that pays off more if correct.
+            </div>
+            <div style={{display:"flex",gap:6,marginBottom:16}}>
+              {[["Small","≤25"],["Medium","25–150"],["Large","150+"]].map(([size,desc])=>(
+                <button key={size} onClick={()=>setPoolSize(size)} style={{
+                  flex:1,padding:"10px 6px",fontSize:11,borderRadius:8,fontWeight:700,
+                  border:`1px solid ${poolSize===size?"rgba(245,158,11,0.5)":"rgba(255,255,255,0.1)"}`,
+                  cursor:"pointer",background:poolSize===size?"rgba(245,158,11,0.12)":"transparent",
+                  color:poolSize===size?"#f59e0b":"#64748b",minHeight:44}}>
+                  {size}<br/><span style={{fontSize:9,fontWeight:400,opacity:0.7}}>{desc}</span>
+                </button>
+              ))}
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
+              {[result.champion,...result.ffw,...result.ff.flat()]
+                .filter((v,i,a)=>a.indexOf(v)===i).map(team=>{
+                const publicPct=POOL_PCT[team]||1;
+                const isChamp=team===result.champion, isFF=result.ffw.includes(team);
+                const ev=isChamp?(100-publicPct)/10:isFF?(50-publicPct)/5:(20-publicPct)/4;
+                const evColor=ev>3?"#4ade80":ev>0?"#fbbf24":"#f87171";
+                const t=TEAMS[team]||{seed:0};
+                return (
+                  <div key={team} style={{display:"flex",alignItems:"center",gap:10,
+                    padding:"12px 14px",borderRadius:10,minHeight:60,
+                    background:isChamp?"rgba(245,158,11,0.08)":"rgba(255,255,255,0.025)",
+                    border:`1px solid ${isChamp?"rgba(245,158,11,0.25)":"rgba(255,255,255,0.07)"}`}}>
+                    <span style={{background:SEED_COL(t.seed),color:"#000",fontWeight:800,
+                      fontSize:10,minWidth:22,height:22,borderRadius:3,display:"flex",
+                      alignItems:"center",justifyContent:"center"}}>{t.seed}</span>
+                    <div style={{flex:1}}>
+                      <div style={{fontSize:13,fontWeight:isChamp?700:600,
+                        color:isChamp?"#f59e0b":"#f1f5f9"}}>{team}</div>
+                      <div style={{fontSize:10,color:"#64748b"}}>
+                        {isChamp?"🏆 Champion":isFF?"🎯 Final Four":"🏀 FF Entry"}
+                      </div>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <div style={{fontSize:10,color:"#64748b",fontFamily:"'DM Mono',monospace"}}>{publicPct}% pick</div>
+                      <div style={{fontSize:13,fontWeight:700,color:evColor,fontFamily:"'DM Mono',monospace"}}>
+                        EV {ev>0?"+":""}{ev.toFixed(1)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{background:"rgba(74,222,128,0.06)",border:"1px solid rgba(74,222,128,0.2)",
+              borderRadius:10,padding:14}}>
+              <div style={{fontSize:13,fontWeight:700,color:"#4ade80",marginBottom:8}}>📊 Summary</div>
+              {(()=>{
+                const p=POOL_PCT[result.champion]||1;
+                return <div style={{fontSize:12,color:"#94a3b8",lineHeight:1.7}}>
+                  {p<=5?`${result.champion} is only ~${p}% of public picks — high-upside contrarian. If correct, you leapfrog most of your pool.`
+                    :p<=15?`${result.champion} at ~${p}% is a moderate contrarian — good balance of value and safety.`
+                    :`${result.champion} is ~${p}% of public picks — consensus. Safe but won't separate you in large pools.`}
+                </div>;
+              })()}
+            </div>
+          </div>
+        )}
+
+        {/* ── SAVED BRACKETS TAB ── */}
+        {activeTab==="saved" && (
+          <div>
+            <div style={{fontSize:16,fontWeight:700,color:"#f1f5f9",marginBottom:6}}>📋 Saved Brackets</div>
+            <div style={{fontSize:12,color:"#64748b",marginBottom:16}}>
+              Save different versions to compare side by side.
+            </div>
+            <div style={{display:"flex",gap:8,marginBottom:20,alignItems:"center",
+              background:"rgba(255,255,255,0.03)",borderRadius:10,padding:12,
+              border:"1px solid rgba(255,255,255,0.07)"}}>
+              <input value={bracketName} onChange={e=>setBracketName(e.target.value)}
+                placeholder="Name this bracket..."
+                onKeyDown={e=>e.key==="Enter"&&saveBracket()}
+                style={{flex:1,background:"rgba(255,255,255,0.06)",
+                  border:"1px solid rgba(255,255,255,0.1)",borderRadius:8,
+                  color:"#f1f5f9",fontSize:14,padding:"10px 12px",outline:"none",
+                  fontFamily:"'DM Sans',sans-serif",minHeight:44}}/>
+              <button onClick={saveBracket} style={{padding:"10px 16px",borderRadius:8,border:"none",
+                cursor:"pointer",background:"#38bdf8",color:"#000",fontWeight:700,
+                fontSize:13,whiteSpace:"nowrap",minHeight:44}}>💾 Save</button>
+            </div>
+            {savedBrackets.length===0 ? (
+              <div style={{textAlign:"center",padding:"48px 20px",
+                background:"rgba(255,255,255,0.02)",borderRadius:12,
+                border:"1px dashed rgba(255,255,255,0.07)"}}>
+                <div style={{fontSize:32,marginBottom:10}}>📋</div>
+                <div style={{fontSize:14,color:"#475569",marginBottom:4}}>No saved brackets yet</div>
+                <div style={{fontSize:11,color:"#334155"}}>
+                  Adjust your model above, then save a version here to compare later.
+                </div>
+              </div>
+            ) : (
+              <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                {savedBrackets.map((b,i)=>(
+                  <div key={b.ts} style={{padding:"14px 16px",borderRadius:10,
+                    background:"rgba(255,255,255,0.03)",
+                    border:"1px solid rgba(255,255,255,0.07)"}}>
+                    <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:10}}>
+                      <div style={{flex:1}}>
+                        <div style={{fontSize:14,fontWeight:700,color:"#f1f5f9"}}>{b.name}</div>
+                        <div style={{fontSize:12,color:"#64748b",marginTop:3}}>
+                          Champion: <span style={{color:"#f59e0b",fontWeight:600}}>{b.champion}</span>
+                          {" · "}Conf: <span style={{fontFamily:"'DM Mono',monospace",color:"#94a3b8"}}>{b.confidence}%</span>
+                        </div>
+                        <div style={{fontSize:10,color:"#334155",marginTop:2}}>{new Date(b.ts).toLocaleString()}</div>
+                      </div>
+                      <div style={{display:"flex",gap:6,flexShrink:0}}>
+                        <button onClick={()=>{setWeights({...b.weights});setOverlaySettings({...b.overlaySettings});setActiveTab("bracket");}}
+                          style={{padding:"8px 14px",borderRadius:7,border:"1px solid rgba(56,189,248,0.3)",
+                            cursor:"pointer",background:"rgba(56,189,248,0.1)",color:"#38bdf8",
+                            fontWeight:700,fontSize:12,minHeight:40}}>Load</button>
+                        <button onClick={()=>setSavedBrackets(s=>s.filter((_,j)=>j!==i))}
+                          style={{padding:"8px 12px",borderRadius:7,
+                            border:"1px solid rgba(248,113,113,0.2)",cursor:"pointer",
+                            background:"rgba(248,113,113,0.08)",color:"#f87171",
+                            fontWeight:700,fontSize:12,minHeight:40}}>✕</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {savedBrackets.length>1 && (
+                  <div style={{marginTop:8,padding:14,background:"rgba(15,23,42,0.6)",
+                    borderRadius:10,border:"1px solid rgba(255,255,255,0.06)"}}>
+                    <div style={{fontSize:11,fontWeight:700,color:"#94a3b8",marginBottom:10,
+                      fontFamily:"'DM Mono',monospace",textTransform:"uppercase",letterSpacing:"0.08em"}}>
+                      Champion Comparison
+                    </div>
+                    <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                      {savedBrackets.map(b=>(
+                        <div key={b.ts} style={{padding:"6px 12px",borderRadius:6,
+                          background:"rgba(245,158,11,0.08)",border:"1px solid rgba(245,158,11,0.2)",
+                          fontSize:12}}>
+                          <span style={{color:"#64748b"}}>{b.name}: </span>
+                          <span style={{color:"#f59e0b",fontWeight:700}}>{b.champion}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+      </div>{/* end main content */}
+
+      {/* ── BOTTOM TAB BAR ── */}
+      <div className="no-print" style={{
+        position:"fixed",bottom:0,left:0,right:0,zIndex:300,
+        background:"rgba(2,8,23,0.97)",borderTop:"1px solid rgba(255,255,255,0.08)",
+        backdropFilter:"blur(12px)",
+        display:"grid",gridTemplateColumns:"repeat(6,1fr)",
+        paddingBottom:"env(safe-area-inset-bottom,0px)"}}>
+        {[
+          ["bracket","🗂","Bracket"],
+          ["ff","🏆","Final Four"],
+          ["scores","📊","Rankings"],
+          ["compare","⚖️","Compare"],
+          ["pool","💰","Pool"],
+          ["saved","📋","Saved"],
+        ].map(([id,emoji,label])=>(
+          <button key={id} onClick={()=>setActiveTab(id)} style={{
+            display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
+            gap:3,padding:"10px 4px 8px",border:"none",cursor:"pointer",
+            background:"transparent",minHeight:56,
+            color:activeTab===id?"#f59e0b":"#475569",
+            borderTop:activeTab===id?"2px solid #f59e0b":"2px solid transparent",
+            transition:"all 0.15s",WebkitTapHighlightColor:"transparent"}}>
+            <span style={{fontSize:16,lineHeight:1}}>{emoji}</span>
+            <span style={{fontSize:9,fontFamily:"'DM Mono',monospace",fontWeight:700,
+              letterSpacing:"0.03em",lineHeight:1}}>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;800&family=DM+Mono:wght@400;600;700&display=swap');
+        * { box-sizing: border-box; }
+        input[type=range] { -webkit-appearance: none; appearance: none; }
+        input[type=number]::-webkit-outer-spin-button,
+        input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        ::-webkit-scrollbar { width: 3px; height: 3px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+        body { -webkit-text-size-adjust: 100%; }
+        kbd { font-family: monospace; }
+
+        /* Bracket: 2-col on tablet+, 1-col on phone */
+        @media (max-width: 600px) {
+          .bracket-grid { grid-template-columns: 1fr !important; }
+        }
+
+        /* Print */
+        @media print {
+          .no-print-bar { display: none !important; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { margin: 0; }
+        }
+      `}</style>
+    </div>
+  );
+
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  React.createElement(React.StrictMode, null,
+    React.createElement(App)
+  )
+);
+  </script>
+</body>
+</html>
